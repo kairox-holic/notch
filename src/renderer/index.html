@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self';">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notch</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="stage">
+    <div id="notch" class="notch" aria-label="Notch">
+      <div class="ambient" aria-hidden="true"></div>
+
+      <!-- compact idle pill -->
+      <div class="idle-view" id="idleView" aria-hidden="true">
+        <div class="idle-side idle-left"><div class="idle-left-inner" id="idleLeft"></div></div>
+        <div class="lens" aria-hidden="true"><span class="lens-glass"></span></div>
+        <div class="idle-side idle-right"><div class="idle-right-inner" id="idleRight"></div></div>
+      </div>
+
+      <!-- expanded notch -->
+      <div class="expanded-view" id="expandedView" aria-hidden="true">
+        <header class="topbar">
+          <nav class="tabs" role="tablist" aria-label="Notch sections">
+            <button class="tab active" data-tab="media" role="tab" aria-selected="true"><span data-icon="media"></span><span>Media</span></button>
+            <button class="tab" data-tab="shelf" role="tab" aria-selected="false"><span data-icon="shelf"></span><span>Shelf</span></button>
+            <button class="tab" data-tab="tools" role="tab" aria-selected="false"><span data-icon="tools"></span><span>Tools</span></button>
+            <button class="tab" data-tab="camera" role="tab" aria-selected="false"><span data-icon="camera"></span><span>Camera</span></button>
+          </nav>
+          <div class="top-actions">
+            <button class="pill sys-pill" id="sysPill" hidden title="Live activity"></button>
+            <button class="pill focus-pill" id="focusPill" title="Focus timer"><span data-icon="clock"></span><span id="focusPillText">Focus</span></button>
+            <button class="icon-btn rec-btn" id="recBtn" title="Record screen"><span data-icon="record" id="recIcon"></span><span id="recBtnText" class="rec-pill-text" hidden>00:00</span></button>
+            <button class="icon-btn" id="pinBtn" title="Keep open" aria-pressed="false"><span data-icon="pin"></span></button>
+            <button class="icon-btn" id="settingsBtn" title="Settings"><span data-icon="settings"></span></button>
+          </div>
+        </header>
+
+        <main class="panels">
+          <!-- MEDIA -->
+          <section class="panel active" data-panel="media" role="tabpanel" aria-label="Media">
+            <div class="media-wrap">
+              <div class="art-box" id="artBox">
+                <img id="artImg" alt="Album art" draggable="false" hidden>
+                <div class="art-fallback" id="artFallback"><span data-icon="media"></span></div>
+              </div>
+              <div class="media-info">
+                <div class="media-meta-top">
+                  <span class="source-chip"><span class="source-dot"></span><span id="sourceName">Windows media</span></span>
+                  <span class="play-state" id="playState">Idle</span>
+                </div>
+                <div class="track-block">
+                  <div class="track-title" id="trackTitle">Nothing playing</div>
+                  <div class="track-artist" id="trackArtist">Play a song in any app to see it here.</div>
+                  <div class="track-album" id="trackAlbum"></div>
+                </div>
+                <div class="progress disabled" id="progress" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                  <div class="progress-track" id="progressTrack">
+                    <div class="progress-fill" id="progressFill"></div>
+                    <div class="progress-thumb" id="progressThumb"></div>
+                  </div>
+                  <div class="time-row"><span id="timeCur">0:00</span><span id="timeDur">0:00</span></div>
+                </div>
+                <div class="transport-row">
+                  <div class="transport">
+                    <button class="ctrl-btn" id="prevBtn" title="Previous" disabled><span data-icon="prev"></span></button>
+                    <button class="ctrl-btn play-btn" id="playBtn" title="Play or pause" disabled><span data-icon="play" id="playIcon"></span></button>
+                    <button class="ctrl-btn" id="nextBtn" title="Next" disabled><span data-icon="next"></span></button>
+                  </div>
+                  <div class="viz idle" id="viz" aria-hidden="true"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- SHELF -->
+          <section class="panel" data-panel="shelf" role="tabpanel" aria-label="Shelf">
+            <div class="panel-head">
+              <div class="panel-head-text">
+                <h2>Shelf</h2>
+                <p>Drop files, images, or text here. They stay until you remove them.</p>
+              </div>
+              <div class="head-actions">
+                <button class="soft-btn" id="shelfZipBtn" disabled title="Compress all shelf files into one ZIP"><span data-icon="archive"></span><span id="shelfZipText">Compress all</span></button>
+                <button class="icon-btn small" id="shelfClearBtn" title="Clear shelf" disabled><span data-icon="trash"></span></button>
+              </div>
+            </div>
+            <div class="shelf-zone" id="shelfZone">
+              <div class="shelf-empty">
+                <div class="shelf-empty-icon"><span data-icon="shelfBig"></span></div>
+                <div class="shelf-empty-title">Your shelf is empty</div>
+                <div class="shelf-empty-sub">Drag files or images onto the notch, or drop text to save it as a snippet.</div>
+              </div>
+              <div class="shelf-grid" id="shelfGrid"></div>
+            </div>
+            <div class="shelf-foot">
+              <span><span data-icon="drag"></span>Drag a file out into any app</span>
+              <span id="shelfCount">0 items</span>
+            </div>
+          </section>
+
+          <!-- TOOLS -->
+          <section class="panel" data-panel="tools" role="tabpanel" aria-label="Tools">
+            <div class="tools-grid">
+              <div class="card notes-card">
+                <div class="card-head">
+                  <div class="card-title"><span data-icon="note"></span>Scratchpad</div>
+                  <span class="save-state" id="notesState">Saved</span>
+                </div>
+                <textarea id="notesInput" spellcheck="false" placeholder="Jot something down…&#10;It saves automatically." aria-label="Scratchpad"></textarea>
+              </div>
+
+              <div class="card clip-card">
+                <div class="card-head">
+                  <div class="card-title"><span data-icon="clipboard"></span>Clipboard</div>
+                  <button class="link-btn" id="clipClearBtn" title="Clear clipboard history">Clear</button>
+                </div>
+                <div class="clip-list" id="clipList" aria-label="Clipboard history"></div>
+              </div>
+
+              <div class="tools-right">
+                <div class="card agenda-card">
+                  <div class="card-head">
+                    <div class="card-title"><span data-icon="calendar"></span>Agenda</div>
+                    <div class="agenda-head-right">
+                      <span class="agenda-date" id="agendaDateSmall"></span>
+                      <button class="icon-btn tiny" id="agendaAddBtn" title="Add event"><span data-icon="plus" id="agendaAddIcon"></span></button>
+                    </div>
+                  </div>
+                  <div class="agenda-body" id="agendaBody"></div>
+                  <form class="agenda-form" id="agendaForm" hidden>
+                    <input id="agendaTitle" type="text" placeholder="Meeting title" maxlength="60" autocomplete="off" aria-label="Event title">
+                    <div class="agenda-form-row">
+                      <input id="agendaTime" type="time" required aria-label="Event time">
+                      <button type="submit" class="soft-btn primary-soft small-btn">Add</button>
+                    </div>
+                  </form>
+                </div>
+
+                <div class="card stats-card">
+                  <div class="card-head">
+                    <div class="card-title"><span data-icon="cpu"></span>System</div>
+                    <span class="live-dot" id="sysLive"><i></i>Live</span>
+                  </div>
+                  <div class="spark" id="spark">
+                    <svg viewBox="0 0 160 44" preserveAspectRatio="none" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" style="stop-color: rgb(var(--accent-rgb)); stop-opacity: .34;"></stop>
+                          <stop offset="100%" style="stop-color: rgb(var(--accent-rgb)); stop-opacity: 0;"></stop>
+                        </linearGradient>
+                      </defs>
+                      <path id="sparkFill" class="spark-fill" d=""></path>
+                      <path id="sparkLine" class="spark-line" d=""></path>
+                    </svg>
+                  </div>
+                  <div class="stat-rows">
+                    <div class="stat-row"><span class="stat-label">CPU</span><div class="stat-bar"><i id="cpuBar"></i></div><span class="stat-val" id="cpuVal">--</span></div>
+                    <div class="stat-row"><span class="stat-label">RAM</span><div class="stat-bar"><i id="ramBar"></i></div><span class="stat-val" id="ramVal">--</span></div>
+                    <div class="stat-row"><span class="stat-label">Battery</span><span class="stat-note" id="battNote"></span><span class="stat-val" id="battVal">--</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="tools-empty" id="toolsEmpty" hidden>
+              <div class="tools-empty-icon"><span data-icon="tools"></span></div>
+              <div class="tools-empty-title">All tools are hidden</div>
+              <div class="tools-empty-sub">Turn cards on in Settings to see them here.</div>
+            </div>
+          </section>
+
+          <!-- CAMERA -->
+          <section class="panel" data-panel="camera" role="tabpanel" aria-label="Camera">
+            <div class="camera-wrap">
+              <div class="camera-stage" id="cameraStage">
+                <video id="cameraVideo" class="camera-video" autoplay playsinline muted></video>
+                <div class="camera-off" id="cameraOff">
+                  <div class="cam-ring"><span data-icon="camera"></span></div>
+                  <div class="camera-off-title" id="cameraOffTitle">Camera is off</div>
+                  <div class="camera-off-sub" id="cameraOffSub">Click the button below to check your look. Nothing is recorded.</div>
+                </div>
+                <div class="cam-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                <div class="cam-live" id="camLive" hidden><span class="red-dot"></span>LIVE PREVIEW</div>
+              </div>
+              <div class="camera-bar">
+                <div class="camera-hint"><span data-icon="shield"></span>Preview only. Video never leaves this PC.</div>
+                <div class="camera-actions">
+                  <button class="soft-btn active" id="camMirrorBtn" title="Flip preview"><span data-icon="flip"></span>Mirror</button>
+                  <button class="soft-btn primary-soft" id="camToggleBtn">Start camera</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- FOCUS POPOVER -->
+        <div class="popover focus-pop" id="focusPop" hidden>
+          <div class="pop-head">
+            <div class="pop-title"><span data-icon="clock"></span>Focus timer</div>
+            <button class="icon-btn tiny" id="focusClose" title="Close"><span data-icon="x"></span></button>
+          </div>
+          <div class="focus-presets" id="focusPresets">
+            <button type="button" data-min="25" class="active">25 min</button>
+            <button type="button" data-min="50">50 min</button>
+            <button type="button" data-min="5">5 min</button>
+          </div>
+          <div class="focus-time" id="focusTime">25:00</div>
+          <div class="focus-sub" id="focusSub">A focused sprint. Notch will tell you when time is up.</div>
+          <div class="focus-actions">
+            <button class="soft-btn primary-soft" id="focusToggle">Start focus</button>
+            <button class="soft-btn" id="focusReset">Reset</button>
+          </div>
+        </div>
+
+        <!-- SETTINGS POPOVER -->
+        <div class="popover settings-pop" id="settingsPop" hidden>
+          <div class="pop-head">
+            <div class="pop-title"><span data-icon="settings"></span>Customize</div>
+            <button class="icon-btn tiny" id="settingsClose" title="Close"><span data-icon="x"></span></button>
+          </div>
+          <div class="settings-scroll">
+            <section class="settings-section">
+              <div class="section-title">Look</div>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Match cover art colors</div>
+                  <div class="setting-sub">Use colors from the song cover</div>
+                </div>
+                <input type="checkbox" id="prefAccentFromArt" class="switch" aria-label="Match cover art colors">
+              </label>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-name">Accent color</div>
+                  <div class="setting-sub">Used when cover colors are off</div>
+                </div>
+                <div class="accent-picker" id="accentPicker">
+                  <button type="button" class="swatch" data-color="#7aa2ff" style="--sw:#7aa2ff" title="Blue"></button>
+                  <button type="button" class="swatch" data-color="#ff5e7a" style="--sw:#ff5e7a" title="Rose"></button>
+                  <button type="button" class="swatch" data-color="#ff9f43" style="--sw:#ff9f43" title="Amber"></button>
+                  <button type="button" class="swatch" data-color="#49d69a" style="--sw:#49d69a" title="Green"></button>
+                  <button type="button" class="swatch" data-color="#3fd0e6" style="--sw:#3fd0e6" title="Cyan"></button>
+                  <button type="button" class="swatch" data-color="#b48cff" style="--sw:#b48cff" title="Violet"></button>
+                  <input type="color" id="prefAccentColor" class="color-input" title="Custom color" aria-label="Custom accent color">
+                </div>
+              </div>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Surface</div>
+                  <div class="setting-sub">Background tone</div>
+                </div>
+                <select id="prefSurface" class="select-input" aria-label="Surface">
+                  <option value="midnight">Midnight</option>
+                  <option value="graphite">Graphite</option>
+                  <option value="ocean">Ocean</option>
+                  <option value="plum">Plum</option>
+                </select>
+              </label>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Corner roundness</div>
+                  <div class="setting-sub"><span id="radiusVal">18</span> px</div>
+                </div>
+                <input type="range" id="prefRadius" class="range" min="10" max="28" step="1" value="18" aria-label="Corner roundness">
+              </label>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Smooth animations</div>
+                  <div class="setting-sub">Open, close and menu motion</div>
+                </div>
+                <input type="checkbox" id="prefAnimations" class="switch" aria-label="Smooth animations">
+              </label>
+            </section>
+
+            <section class="settings-section">
+              <div class="section-title">Size</div>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Idle width</div>
+                  <div class="setting-sub"><span id="idleWVal">208</span> px</div>
+                </div>
+                <input type="range" id="prefIdleW" class="range" min="180" max="240" step="1" value="208" aria-label="Idle width">
+              </label>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Idle height</div>
+                  <div class="setting-sub"><span id="idleHVal">32</span> px</div>
+                </div>
+                <input type="range" id="prefIdleH" class="range" min="30" max="36" step="1" value="32" aria-label="Idle height">
+              </label>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Open width</div>
+                  <div class="setting-sub"><span id="openWVal">664</span> px</div>
+                </div>
+                <input type="range" id="prefOpenW" class="range" min="600" max="704" step="1" value="664" aria-label="Open width">
+              </label>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Open height</div>
+                  <div class="setting-sub"><span id="openHVal">452</span> px</div>
+                </div>
+                <input type="range" id="prefOpenH" class="range" min="380" max="560" step="1" value="452" aria-label="Open height">
+              </label>
+            </section>
+
+            <section class="settings-section">
+              <div class="section-title">Tabs</div>
+              <div class="check-chips" id="prefTabs">
+                <label class="check-chip"><input type="checkbox" data-pref-tab="media"><span>Media</span></label>
+                <label class="check-chip"><input type="checkbox" data-pref-tab="shelf"><span>Shelf</span></label>
+                <label class="check-chip"><input type="checkbox" data-pref-tab="tools"><span>Tools</span></label>
+                <label class="check-chip"><input type="checkbox" data-pref-tab="camera"><span>Camera</span></label>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <div class="section-title">Tools cards</div>
+              <div class="check-chips" id="prefCards">
+                <label class="check-chip"><input type="checkbox" data-pref-card="notes"><span>Scratchpad</span></label>
+                <label class="check-chip"><input type="checkbox" data-pref-card="clipboard"><span>Clipboard</span></label>
+                <label class="check-chip"><input type="checkbox" data-pref-card="agenda"><span>Agenda</span></label>
+                <label class="check-chip"><input type="checkbox" data-pref-card="system"><span>System</span></label>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <div class="section-title">Idle pill &amp; media</div>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Show clock</div>
+                  <div class="setting-sub">Time in the idle pill</div>
+                </div>
+                <input type="checkbox" id="prefShowClock" class="switch" aria-label="Show clock">
+              </label>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Show cover art in idle pill</div>
+                  <div class="setting-sub">Small cover next to the visualizer</div>
+                </div>
+                <input type="checkbox" id="prefShowCover" class="switch" aria-label="Show cover art in idle pill">
+              </label>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Show visualizer</div>
+                  <div class="setting-sub">Animated bars while music plays</div>
+                </div>
+                <input type="checkbox" id="prefShowViz" class="switch" aria-label="Show visualizer">
+              </label>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Visualizer style</div>
+                  <div class="setting-sub">Bar shape</div>
+                </div>
+                <select id="prefVizStyle" class="select-input" aria-label="Visualizer style">
+                  <option value="bars">Bars</option>
+                  <option value="dots">Dots</option>
+                </select>
+              </label>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Online cover lookup</div>
+                  <div class="setting-sub">Find missing covers on the internet</div>
+                </div>
+                <input type="checkbox" id="prefOnlineCovers" class="switch" aria-label="Online cover lookup">
+              </label>
+            </section>
+
+            <section class="settings-section">
+              <div class="section-title">System</div>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Start with Windows</div>
+                  <div class="setting-sub">Open Notch when you sign in</div>
+                </div>
+                <input type="checkbox" id="autostartToggle" class="switch" aria-label="Start with Windows">
+              </label>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-name">Open Notch</div>
+                  <div class="setting-sub">Global shortcut</div>
+                </div>
+                <kbd>Ctrl + Alt + N</kbd>
+              </div>
+            </section>
+          </div>
+          <div class="settings-footer">
+            <button class="soft-btn" id="prefsResetBtn" title="Restore the default look and layout">Reset</button>
+            <button class="quit-btn" id="quitBtn"><span data-icon="power"></span>Quit Notch</button>
+          </div>
+        </div>
+
+        <!-- TOAST -->
+        <div class="toast" id="toast" hidden>
+          <span class="toast-icon" id="toastIcon" data-icon="check"></span>
+          <span id="toastText"></span>
+          <button class="toast-action" id="toastAction" hidden></button>
+        </div>
+      </div>
+
+      <!-- DROP OVERLAY -->
+      <div class="drop-overlay" id="dropOverlay" aria-hidden="true">
+        <div class="drop-inner">
+          <div class="drop-icon"><span data-icon="download"></span></div>
+          <div class="drop-title">Release to add to Shelf</div>
+          <div class="drop-sub">Files, images, and text are welcome</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

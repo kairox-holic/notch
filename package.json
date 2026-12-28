@@ -1,0 +1,20 @@
+{
+  "name": "notch",
+  "productName": "Notch",
+  "version": "1.0.0",
+  "description": "A Mac-style notch for Windows with media controls, a file shelf, focus timer, quick tools, and a camera mirror.",
+  "main": "src/main.js",
+  "author": "",
+  "license": "MIT",
+  "scripts": {
+    "start": "node scripts/start.js",
+    "helper": "dotnet publish helper/NotchHelper/NotchHelper.csproj -c Release -o helper/publish",
+    "build:helper": "dotnet publish helper/NotchHelper/NotchHelper.csproj -c Release -o helper/publish"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}

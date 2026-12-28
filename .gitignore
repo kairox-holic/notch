@@ -1,0 +1,8 @@
+node_modules/
+.freebuff/
+helper/bin/
+helper/obj/
+helper/nuget-local/
+*.log
+.DS_Store
+Thumbs.db
