@@ -12,15 +12,23 @@
   const VIZ_COUNT = 28;
   const CLIP_MAX = 12;
   const TAB_KEYS = ['media', 'shelf', 'tools', 'camera'];
-  const CARD_KEYS = ['notes', 'clipboard', 'agenda', 'system'];
+  const CARD_KEYS = ['notes', 'clipboard', 'agenda', 'weather', 'system'];
   const PREF_RANGES = {
     radius: [10, 28], idleW: [180, 240], idleH: [30, 36], openW: [600, 704], openH: [380, 560]
   };
   const SURFACES = {
-    midnight: { top: '#0c0d12', bottom: '#060709', pop: '#13151b' },
-    graphite: { top: '#17191f', bottom: '#0a0b0e', pop: '#1a1d23' },
-    ocean: { top: '#0a1b28', bottom: '#050c13', pop: '#0f202c' },
-    plum: { top: '#1b0f21', bottom: '#0b060e', pop: '#1d1322' }
+    midnight: { top: '#0c0d12', bottom: '#060709', pop: '#13151b', glassTop: 'rgba(40, 46, 70, 0.64)', glassBottom: 'rgba(13, 15, 24, 0.78)' },
+    graphite: { top: '#17191f', bottom: '#0a0b0e', pop: '#1a1d23', glassTop: 'rgba(58, 62, 74, 0.62)', glassBottom: 'rgba(18, 20, 26, 0.78)' },
+    ocean: { top: '#0a1b28', bottom: '#050c13', pop: '#0f202c', glassTop: 'rgba(24, 68, 96, 0.62)', glassBottom: 'rgba(7, 22, 34, 0.78)' },
+    plum: { top: '#1b0f21', bottom: '#0b060e', pop: '#1d1322', glassTop: 'rgba(68, 32, 82, 0.62)', glassBottom: 'rgba(22, 10, 28, 0.78)' }
+  };
+  const AI_PRESETS = {
+    openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+    openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
+    groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+    gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.0-flash' },
+    ollama: { baseUrl: 'http://localhost:11434/v1', model: 'llama3.2' },
+    custom: { baseUrl: '', model: '' }
   };
   const DEFAULT_PREFS = {
     accentFromArt: true,
@@ -33,12 +41,16 @@
     openW: 664,
     openH: 452,
     tabs: { media: true, shelf: true, tools: true, camera: true },
-    cards: { notes: true, clipboard: true, agenda: true, system: true },
+    cards: { notes: true, clipboard: true, agenda: true, weather: true, system: true },
+    showEyes: true,
     showClock: true,
     showCoverInIdle: true,
     showVisualizer: true,
     vizStyle: 'bars',
-    onlineCovers: true
+    onlineCovers: true,
+    syncedLyrics: true,
+    gameMode: true,
+    theme: 'dark'
   };
 
   // ---------------------------------------------------------------- icons
@@ -80,7 +92,17 @@
     flip: '<path d="M12 3v18M7 8L3.5 12 7 16M17 8l3.5 4-3.5 4"/>',
     shield: '<path d="M12 3l7.5 3v6c0 4.5-3.2 7.6-7.5 9-4.3-1.4-7.5-4.5-7.5-9V6L12 3z"/><path d="M8.8 12l2.2 2.2 4.2-4.4"/>',
     power: '<path d="M12 3v9"/><path d="M7 6.2a8 8 0 1 0 10 0"/>',
-    drag: '<path d="M9 11V6a1.5 1.5 0 0 1 3 0v4M12 10V5a1.5 1.5 0 0 1 3 0v5M15 10V7a1.5 1.5 0 0 1 3 0v6c0 3.6-2.4 6-6 6h-1c-2.2 0-3.5-.7-4.8-2.6L4 13.2a1.5 1.5 0 0 1 2.4-1.8L9 14"/>'
+    drag: '<path d="M9 11V6a1.5 1.5 0 0 1 3 0v4M12 10V5a1.5 1.5 0 0 1 3 0v5M15 10V7a1.5 1.5 0 0 1 3 0v6c0 3.6-2.4 6-6 6h-1c-2.2 0-3.5-.7-4.8-2.6L4 13.2a1.5 1.5 0 0 1 2.4-1.8L9 14"/>',
+    sparkle: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z"/><path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7L19 15z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/>',
+    cloud: '<path d="M6.5 17.5h11a3.75 3.75 0 0 0 .5-7.47A5.25 5.25 0 0 0 7.6 8.3 4.6 4.6 0 0 0 6.5 17.5z"/>',
+    cloudSun: '<circle cx="7.5" cy="7" r="2.6"/><path d="M7.5 2.2v1.4M2.7 7h1.4M4.1 3.6l1 1M10.9 3.6l-1 1"/><path d="M10.5 19h6a3.4 3.4 0 0 0 .4-6.78A4.8 4.8 0 0 0 8 12.2 3.8 3.8 0 0 0 10.5 19z"/>',
+    rain: '<path d="M6.5 14.5h11a3.75 3.75 0 0 0 .5-7.47A5.25 5.25 0 0 0 7.6 5.3 4.6 4.6 0 0 0 6.5 14.5z"/><path d="M8.5 17.5l-.7 2M12 17.5l-.7 2M15.5 17.5l-.7 2"/>',
+    snow: '<path d="M6.5 14.5h11a3.75 3.75 0 0 0 .5-7.47A5.25 5.25 0 0 0 7.6 5.3 4.6 4.6 0 0 0 6.5 14.5z"/><path d="M8.5 17.5v3M7.2 18.3l2.6 1.4M9.8 18.3l-2.6 1.4M15.5 17.5v3M14.2 18.3l2.6 1.4M16.8 18.3l-2.6 1.4"/>',
+    storm: '<path d="M6.5 14.5h11a3.75 3.75 0 0 0 .5-7.47A5.25 5.25 0 0 0 7.6 5.3 4.6 4.6 0 0 0 6.5 14.5z"/><path d="M12.5 14l-2 3.5h2.6l-1.6 3.5"/>',
+    fog: '<path d="M6.5 13.5h11a3.75 3.75 0 0 0 .5-7.47A5.25 5.25 0 0 0 7.6 4.3 4.6 4.6 0 0 0 6.5 13.5z"/><path d="M5 17h14M7 20h10"/>',
+    hand: '<path d="M8.5 12V5.5a1.5 1.5 0 0 1 3 0V11m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-1V6a1.5 1.5 0 0 1 3 0v7.5c0 3.8-2.4 6.5-6 6.5-2.4 0-3.8-.8-5.2-2.8L4 13.7a1.5 1.5 0 0 1 2.4-1.8L8.5 14"/>',
+    send: '<path d="M4.5 11.5L20 4l-7 16-2.2-6.4L4.5 11.5z"/>'
   };
 
   function iconSvg(name) {
@@ -250,11 +272,15 @@
       accentColor: /^#[0-9a-f]{6}$/i.test(String(src.accentColor || '')) ? String(src.accentColor).toLowerCase() : DEFAULT_PREFS.accentColor,
       surface: SURFACES[src.surface] ? src.surface : DEFAULT_PREFS.surface,
       animations: src.animations !== false,
+      showEyes: src.showEyes !== false,
       showClock: src.showClock !== false,
       showCoverInIdle: src.showCoverInIdle !== false,
       showVisualizer: src.showVisualizer !== false,
       vizStyle: src.vizStyle === 'dots' ? 'dots' : 'bars',
       onlineCovers: src.onlineCovers !== false,
+      syncedLyrics: src.syncedLyrics !== false,
+      gameMode: src.gameMode !== false,
+      theme: ['dark', 'light', 'system'].includes(src.theme) ? src.theme : 'dark',
       tabs: {},
       cards: {}
     };
@@ -269,8 +295,28 @@
     return p;
   }
 
+  function normalizeAi(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const provider = AI_PRESETS[src.provider] ? src.provider : 'openai';
+    const preset = AI_PRESETS[provider];
+    const text = (v, max) => String(v == null ? '' : v).slice(0, max);
+    const messages = Array.isArray(src.messages) ? src.messages
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+      .slice(-40)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 8000) })) : [];
+    return {
+      provider,
+      baseUrl: text(src.baseUrl, 300) || preset.baseUrl,
+      model: text(src.model, 120) || preset.model,
+      apiKey: text(src.apiKey, 300),
+      messages
+    };
+  }
+
   const saved = readSaved();
   const savedPrefs = normalizePrefs(saved.prefs);
+  const savedAi = normalizeAi(saved.ai);
+  const savedWeatherCity = typeof saved.weatherCity === 'string' ? saved.weatherCity.slice(0, 80) : '';
   const savedPreset = [25, 50, 5].includes(Number(saved.focusPreset)) ? Number(saved.focusPreset) : 25;
 
   const S = {
@@ -284,7 +330,11 @@
     leaveTimer: null,
     focusOpen: false,
     settingsOpen: false,
+    aiOpen: false,
+    handsOpen: false,
     prefs: savedPrefs,
+    ai: { ...savedAi, pending: false },
+    gesture: { active: false, starting: false, state: 'off', message: '', hand: false, pinching: false, landmarks: [] },
 
     helperOk: false,
     statsSeeded: false,
@@ -299,6 +349,7 @@
     artDataUrl: null,
     artSource: null,
     coverReqSeq: 0,
+    lyrics: { key: '', lines: [], plain: '', loading: false, idx: -2, shown: '' },
     seekDrag: false,
     seekMs: 0,
 
@@ -327,6 +378,10 @@
     agendaOpen: false,
 
     downloads: [],
+
+    weather: { city: savedWeatherCity, data: null, error: '', loading: false, at: 0, seq: 0 },
+    fullscreen: { active: false, app: '' },
+    gameHidden: false,
 
     camera: { on: false, starting: false, mirror: true },
 
@@ -376,6 +431,7 @@
     trackTitle: $('#trackTitle'),
     trackArtist: $('#trackArtist'),
     trackAlbum: $('#trackAlbum'),
+    lyricLine: $('#lyricLine'),
     progress: $('#progress'),
     progressTrack: $('#progressTrack'),
     progressFill: $('#progressFill'),
@@ -453,16 +509,53 @@
     openHVal: $('#openHVal'),
     prefTabs: $$('#prefTabs input'),
     prefCards: $$('#prefCards input'),
-    prefShowClock: $('#prefShowClock'),
-    prefShowCover: $('#prefShowCover'),
+    prefTheme: $('#prefTheme'),
+    prefGameMode: $('#prefGameMode'),
+    prefShowEyes: $('#prefShowEyes'),
     prefShowViz: $('#prefShowViz'),
     prefVizStyle: $('#prefVizStyle'),
     prefOnlineCovers: $('#prefOnlineCovers'),
+    prefSyncedLyrics: $('#prefSyncedLyrics'),
+    aiBtn: $('#aiBtn'),
+    handsBtn: $('#handsBtn'),
+    aiPop: $('#aiPop'),
+    aiMessages: $('#aiMessages'),
+    aiForm: $('#aiForm'),
+    aiInput: $('#aiInput'),
+    aiSendBtn: $('#aiSendBtn'),
+    aiClose: $('#aiClose'),
+    aiClearBtn: $('#aiClearBtn'),
+    aiSettingsBtn: $('#aiSettingsBtn'),
+    aiModelChip: $('#aiModelChip'),
+    aiProvider: $('#aiProvider'),
+    aiBaseUrl: $('#aiBaseUrl'),
+    aiModel: $('#aiModel'),
+    aiKey: $('#aiKey'),
+    aiTestBtn: $('#aiTestBtn'),
+    aiTestResult: $('#aiTestResult'),
+    aiSettingsSection: $('#aiSettingsSection'),
+    handsPop: $('#handsPop'),
+    handsClose: $('#handsClose'),
+    handsCanvas: $('#handsCanvas'),
+    handsDot: $('#handsDot'),
+    handsStatus: $('#handsStatus'),
+    handsPinch: $('#handsPinch'),
+    handsToggleBtn: $('#handsToggleBtn'),
     accentPicker: $('#accentPicker'),
     swatches: $$('#accentPicker .swatch'),
     notesCard: $('.notes-card'),
     clipCard: $('.clip-card'),
     agendaCard: $('.agenda-card'),
+    weatherCard: $('#weatherCard'),
+    weatherIcon: $('#weatherIcon'),
+    weatherTemp: $('#weatherTemp'),
+    weatherCity: $('#weatherCity'),
+    weatherDesc: $('#weatherDesc'),
+    weatherHL: $('#weatherHL'),
+    weatherCityInput: $('#weatherCityInput'),
+    weatherStatus: $('#weatherStatus'),
+    weatherRefreshBtn: $('#weatherRefreshBtn'),
+    weatherSettingsSection: $('#weatherSettingsSection'),
     statsCard: $('.stats-card'),
     toolsRight: $('.tools-right'),
     toolsEmpty: $('#toolsEmpty'),
@@ -542,6 +635,7 @@
     if (rgb[0] === accentTarget[0] && rgb[1] === accentTarget[1] && rgb[2] === accentTarget[2]) return;
     accentTarget = [rgb[0], rgb[1], rgb[2]];
     accentDirty = true;
+    requestFrame();
   }
 
   function stepAccent() {
@@ -649,6 +743,244 @@
       .catch(() => {});
   }
 
+  // ---------------------------------------------------------------- game mode
+
+  function applyGameMode() {
+    const hide = !!(S.prefs.gameMode && S.fullscreen.active);
+    if (hide === S.gameHidden) return;
+    S.gameHidden = hide;
+    if (hide) {
+      closePopovers();
+      if (S.expanded) collapseNow();
+      clearTimeout(S.leaveTimer);
+      S.leaveTimer = null;
+      S.cursorInside = false;
+      stopCamera();
+      if (S.gesture.active || S.gesture.starting || S.gesture.state === 'loading') stopHands();
+    }
+    api.setGameHidden(hide);
+  }
+
+  function onFullscreen(msg) {
+    if (!msg) return;
+    S.fullscreen.active = !!msg.active;
+    S.fullscreen.app = msg.app ? String(msg.app) : '';
+    applyGameMode();
+  }
+
+  // ---------------------------------------------------------------- weather
+
+  function weatherInfo(code) {
+    const c = Number(code);
+    if (c === 0) return { label: 'Clear sky', icon: 'sun', cls: 'sun' };
+    if (c === 1) return { label: 'Mainly clear', icon: 'sun', cls: 'sun' };
+    if (c === 2) return { label: 'Partly cloudy', icon: 'cloudSun', cls: 'cloudSun' };
+    if (c === 3) return { label: 'Overcast', icon: 'cloud', cls: 'cloud' };
+    if (c === 45 || c === 48) return { label: 'Fog', icon: 'fog', cls: 'fog' };
+    if (c >= 51 && c <= 57) return { label: 'Drizzle', icon: 'rain', cls: 'rain' };
+    if (c >= 61 && c <= 67) return { label: 'Rain', icon: 'rain', cls: 'rain' };
+    if (c >= 71 && c <= 77) return { label: 'Snow', icon: 'snow', cls: 'snow' };
+    if (c >= 80 && c <= 82) return { label: 'Rain showers', icon: 'rain', cls: 'rain' };
+    if (c === 85 || c === 86) return { label: 'Snow showers', icon: 'snow', cls: 'snow' };
+    if (c >= 95) return { label: 'Thunderstorm', icon: 'storm', cls: 'storm' };
+    return { label: 'Weather', icon: 'cloudSun', cls: 'cloud' };
+  }
+
+  function renderWeather() {
+    const w = S.weather;
+    if (!el.weatherCard) return;
+    el.weatherCard.classList.toggle('loading', !!w.loading);
+    const info = w.data ? weatherInfo(w.data.code) : null;
+    setIcon(el.weatherIcon, info ? info.icon : 'cloudSun');
+    el.weatherIcon.className = 'weather-icon' + (info ? ' ' + info.cls : '');
+    if (!w.city.trim()) {
+      el.weatherTemp.textContent = '--°';
+      el.weatherCity.textContent = 'Set your city';
+      el.weatherDesc.textContent = 'Click to choose in Settings';
+      el.weatherHL.textContent = '';
+      return;
+    }
+    if (w.data) {
+      const d = w.data;
+      el.weatherTemp.textContent = d.temp + '°';
+      el.weatherCity.textContent = d.city;
+      const bits = [info.label];
+      if (d.feels != null && d.feels !== d.temp) bits.push('Feels ' + d.feels + '°');
+      el.weatherDesc.textContent = bits.join(' · ');
+      const hl = [];
+      if (d.hi != null) hl.push('H ' + d.hi + '°');
+      if (d.lo != null) hl.push('L ' + d.lo + '°');
+      el.weatherHL.innerHTML = hl.map(esc).join('<br>');
+      return;
+    }
+    el.weatherTemp.textContent = '--°';
+    el.weatherCity.textContent = w.loading ? 'Loading…' : w.city;
+    el.weatherDesc.textContent = w.error ? w.error : (w.loading ? 'Fetching weather' : '');
+    el.weatherHL.textContent = '';
+  }
+
+  function syncWeatherSettings() {
+    if (!el.weatherCityInput) return;
+    if (document.activeElement !== el.weatherCityInput) el.weatherCityInput.value = S.weather.city || '';
+    const w = S.weather;
+    el.weatherStatus.className = 'setting-ok' + (w.error ? ' error' : '');
+    if (!w.city.trim()) el.weatherStatus.textContent = 'Set a city to show weather.';
+    else if (w.loading) el.weatherStatus.textContent = 'Loading…';
+    else if (w.error) el.weatherStatus.textContent = w.error;
+    else if (w.data) el.weatherStatus.textContent = 'Updated ' + new Date(w.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    else el.weatherStatus.textContent = '';
+    el.weatherRefreshBtn.disabled = !!w.loading || !w.city.trim();
+  }
+
+  function refreshWeather(force = false) {
+    const w = S.weather;
+    const city = w.city.trim();
+    if (!city) {
+      w.data = null;
+      w.error = '';
+      w.loading = false;
+      renderWeather();
+      syncWeatherSettings();
+      return;
+    }
+    if (w.loading && !force) return;
+    if (!force && w.data && Date.now() - w.at < 10 * 60 * 1000) {
+      renderWeather();
+      syncWeatherSettings();
+      return;
+    }
+    const seq = ++w.seq;
+    w.loading = true;
+    w.error = '';
+    renderWeather();
+    syncWeatherSettings();
+    api.getWeather({ city }).then((res) => {
+      if (seq !== w.seq) return;
+      w.loading = false;
+      if (res && res.ok) {
+        w.data = res;
+        w.error = '';
+        w.at = Date.now();
+      } else {
+        w.error = (res && res.error) || 'Could not load weather.';
+      }
+      renderWeather();
+      syncWeatherSettings();
+    }).catch((err) => {
+      if (seq !== w.seq) return;
+      w.loading = false;
+      w.error = (err && err.message) || 'Could not load weather.';
+      renderWeather();
+      syncWeatherSettings();
+    });
+  }
+
+  function setWeatherCity(value) {
+    const city = String(value || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    if (city === S.weather.city) return;
+    S.weather.city = city;
+    S.weather.data = null;
+    S.weather.error = '';
+    saveState();
+    renderWeather();
+    syncWeatherSettings();
+    refreshWeather(true);
+  }
+
+  function openWeatherSettings() {
+    toggleSettingsPopover(true);
+    syncWeatherSettings();
+    setTimeout(() => {
+      try {
+        el.weatherSettingsSection.scrollIntoView({ block: 'start' });
+        el.weatherCityInput.focus();
+      } catch { /* ignore */ }
+    }, 70);
+  }
+
+  // ---------------------------------------------------------------- synced lyrics
+
+  function parseLrc(text) {
+    const lines = [];
+    const stampRe = /\[(\d{1,3}):(\d{1,2}(?:\.\d{1,3})?)\]/g;
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      const stamps = [];
+      let m;
+      stampRe.lastIndex = 0;
+      while ((m = stampRe.exec(raw))) stamps.push(Number(m[1]) * 60 + Number(m[2]));
+      if (!stamps.length) continue;
+      const textPart = raw.replace(stampRe, '').replace(/<[^>]+>/g, '').trim();
+      for (const t of stamps) lines.push({ t, text: textPart });
+    }
+    lines.sort((a, b) => a.t - b.t);
+    return lines;
+  }
+
+  function hideLyricLine() {
+    if (!el.lyricLine) return;
+    el.lyricLine.hidden = true;
+    el.lyricLine.textContent = '';
+  }
+
+  function resetLyrics() {
+    S.lyrics = { key: '', lines: [], plain: '', loading: false, idx: -2, shown: '' };
+    hideLyricLine();
+  }
+
+  function handleLyricsForMedia() {
+    const m = S.media;
+    if (!m.hasSession || !m.title || !m.artist || !S.prefs.syncedLyrics) {
+      resetLyrics();
+      return;
+    }
+    const key = 'lyr|' + m.title + '|' + m.artist + '|' + m.album + '|' + Math.round(m.durationMs / 1000);
+    if (S.lyrics.key === key) return;
+    S.lyrics = { key, lines: [], plain: '', loading: true, idx: -2, shown: '' };
+    hideLyricLine();
+    if (!api.fetchLyrics) return;
+    api.fetchLyrics({ title: m.title, artist: m.artist, album: m.album, duration: Math.round(m.durationMs / 1000) })
+      .then((res) => {
+        if (S.lyrics.key !== key) return;
+        S.lyrics.loading = false;
+        if (res && res.ok && res.syncedLyrics) {
+          S.lyrics.lines = parseLrc(res.syncedLyrics);
+          S.lyrics.plain = res.plainLyrics || '';
+        }
+        S.lyrics.idx = -2;
+        updateLyricLine();
+      })
+      .catch(() => { if (S.lyrics.key === key) S.lyrics.loading = false; });
+  }
+
+  function updateLyricLine(ms) {
+    if (!el.lyricLine) return;
+    if (!S.prefs.syncedLyrics || !S.lyrics.lines.length || !S.media.hasSession) {
+      if (!el.lyricLine.hidden) hideLyricLine();
+      return;
+    }
+    const pos = (typeof ms === 'number' ? ms : currentPosMs()) / 1000 + 0.15;
+    const lines = S.lyrics.lines;
+    let lo = 0, hi = lines.length - 1, idx = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (lines[mid].t <= pos) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    if (idx < 0) {
+      if (!el.lyricLine.hidden) hideLyricLine();
+      return;
+    }
+    let text = lines[idx].text;
+    if (!text) text = '\u266a';
+    if (idx === S.lyrics.idx && text === S.lyrics.shown) return;
+    S.lyrics.idx = idx;
+    S.lyrics.shown = text;
+    el.lyricLine.hidden = false;
+    el.lyricLine.textContent = text;
+    el.lyricLine.style.animation = 'none';
+    void el.lyricLine.offsetWidth;
+    el.lyricLine.style.animation = '';
+  }
+
   // ---------------------------------------------------------------- media
 
   function currentPosMs(now = performance.now()) {
@@ -680,6 +1012,7 @@
       cache.lastDurSec = durSec;
       el.timeDur.textContent = m.hasSession ? (dur > 0 ? fmtMs(dur) : 'Live') : '0:00';
     }
+    updateLyricLine(ms);
   }
 
   function updateMediaUI() {
@@ -709,6 +1042,7 @@
         S.currentArtKey = null;
         clearArt();
         resetAccent();
+        resetLyrics();
         cache.lastRatio = -1;
         cache.lastCurSec = -1;
         cache.lastDurSec = -1;
@@ -749,9 +1083,13 @@
     } else if (msg.art && S.artSource !== 'session') {
       setArt(msg.art, 'session');
     }
+    handleLyricsForMedia();
 
     updateMediaUI();
-    if (S.media.playing !== wasPlaying) updateChrome();
+    if (S.media.playing !== wasPlaying) {
+      updateChrome();
+      requestFrame();
+    }
   }
 
   function togglePlay() {
@@ -763,6 +1101,7 @@
     m.playing = !m.playing;
     updateMediaUI();
     updateChrome();
+    requestFrame();
     api.helperCommand('playpause');
   }
 
@@ -970,44 +1309,14 @@
     return null;
   }
 
-  function computeIdleLeft(now) {
-    const f = S.focus;
-    if (S.recording.active) {
-      const t = fmtElapsed(now - S.recording.startedAt);
-      return { key: 'rec|' + t, html: '<span class="idle-rec"><span class="red-dot"></span>' + t + '</span>' };
-    }
-    if (f.running) {
-      const t = fmtCountdown(f.endsAt - now);
-      return { key: 'focus|' + t, html: '<span class="idle-focus">' + iconSvg('clock') + t + '</span>' };
-    }
-    if (f.done) {
-      return { key: 'focusdone', html: '<span class="idle-focus done">' + iconSvg('check') + 'Done</span>' };
-    }
-    if (S.downloads.length) {
-      const txt = fmtBytes(downloadTotal());
-      return { key: 'dl|' + txt, html: '<span class="idle-download">' + iconSvg('download') + esc(txt) + '</span>' };
-    }
-    const alert = computeSysAlert(now);
-    if (alert) {
-      return { key: 'alert|' + alert.cls + '|' + alert.text, html: '<span class="idle-alert ' + alert.cls + '">' + iconSvg(alert.icon) + esc(alert.text) + '</span>' };
-    }
-    if (!S.prefs.showClock) return { key: 'clock-off', html: '' };
-    const clock = fmtClock(now);
-    return { key: 'clock|' + clock, html: '<span class="idle-clock">' + esc(clock) + '</span>' };
+  function computeIdleLeft() {
+    // The idle notch shows only the eyes.
+    return { key: 'eyes-only', html: '' };
   }
 
   function computeIdleRight() {
-    if (S.media.hasSession && S.media.playing) return { key: 'music', mode: 'music', html: '' };
-    const batt = S.statsSeeded ? Math.round(S.stats.battery) : -1;
-    if (batt >= 0) {
-      const charging = !!S.stats.charging;
-      return {
-        key: 'batt|' + batt + '|' + charging,
-        mode: 'html',
-        html: '<span class="idle-batt' + (charging ? ' charging' : '') + '">' + iconSvg(charging ? 'bolt' : 'battery') + '<span>' + batt + '%</span></span>'
-      };
-    }
-    return { key: '', mode: 'html', html: '' };
+    // The idle notch shows only the eyes.
+    return { key: 'eyes-only', mode: 'html', html: '' };
   }
 
   function updateChrome(now = Date.now()) {
@@ -1244,13 +1553,52 @@
         miniBars[i].style.transform = 'scaleY(' + s + ')';
       }
     }
+    let busy = !!playing;
+    if (!busy) {
+      for (let i = 0; i < VIZ_COUNT; i++) if (vizVals[i] > 0.008) { busy = true; break; }
+      if (!busy) {
+        for (let i = 0; i < 5; i++) if (miniVals[i] > 0.008) { busy = true; break; }
+      }
+    }
+    return busy;
   }
 
-  function frame() {
-    stepAccent();
-    updateViz(performance.now());
-    updateProgress();
+  const eye = { x: 0, y: 0, tx: 0, ty: 0 };
+
+  function onCursorPoint(pt) {
+    if (!pt || typeof pt.dx !== 'number' || typeof pt.dy !== 'number') return;
+    const dist = Math.hypot(pt.dx, pt.dy);
+    if (dist < 0.5) { eye.tx = 0; eye.ty = 0; requestFrame(); return; }
+    const mag = Math.min(1, dist / 240);
+    eye.tx = (pt.dx / dist) * mag * 3.0;
+    eye.ty = (pt.dy / dist) * mag * 2.0;
+    requestFrame();
+  }
+
+  let framePending = false;
+
+  function requestFrame() {
+    if (framePending) return;
+    framePending = true;
     requestAnimationFrame(frame);
+  }
+
+  function frame(now) {
+    framePending = false;
+    stepAccent();
+    const vizBusy = updateViz(now);
+    updateProgress();
+    const ex = eye.tx - eye.x;
+    const ey = eye.ty - eye.y;
+    if (Math.abs(ex) > 0.02 || Math.abs(ey) > 0.02) {
+      eye.x += ex * 0.22;
+      eye.y += ey * 0.22;
+      el.notch.style.setProperty('--eye-x', eye.x.toFixed(2) + 'px');
+      el.notch.style.setProperty('--eye-y', eye.y.toFixed(2) + 'px');
+    }
+    const eyeBusy = Math.abs(eye.tx - eye.x) > 0.02 || Math.abs(eye.ty - eye.y) > 0.02;
+    const playing = S.media.hasSession && S.media.playing;
+    if (playing || S.seekDrag || accentDirty || eyeBusy || vizBusy) requestFrame();
   }
 
   // ---------------------------------------------------------------- persistence
@@ -1264,7 +1612,15 @@
           ? { kind: 'file', path: i.path, addedAt: i.addedAt }
           : { kind: 'text', id: i.id, text: i.text, addedAt: i.addedAt }),
         focusPreset: S.focus.presetMin,
-        prefs: S.prefs
+        weatherCity: S.weather.city,
+        prefs: S.prefs,
+        ai: {
+          provider: S.ai.provider,
+          baseUrl: S.ai.baseUrl,
+          model: S.ai.model,
+          apiKey: S.ai.apiKey,
+          messages: S.ai.messages
+        }
       }));
       return true;
     } catch (err) {
@@ -1704,11 +2060,26 @@
     rootStyle.setProperty('--h-open', p.openH + 'px');
     rootStyle.setProperty('--r-idle', Math.min(p.radius, p.idleH / 2 + 4) + 'px');
     rootStyle.setProperty('--r-open', Math.min(p.radius + 12, 40) + 'px');
+    const lightMedia = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+    const theme = p.theme === 'system' ? (lightMedia ? 'light' : 'dark') : p.theme;
+    document.documentElement.dataset.theme = theme;
     const surface = SURFACES[p.surface] || SURFACES.midnight;
     rootStyle.setProperty('--surface-top', surface.top);
     rootStyle.setProperty('--surface-bottom', surface.bottom);
     rootStyle.setProperty('--surface-pop', surface.pop);
+    if (theme === 'light') {
+      rootStyle.setProperty('--glass-top', 'rgba(255, 255, 255, 0.82)');
+      rootStyle.setProperty('--glass-bottom', 'rgba(242, 242, 247, 0.90)');
+    } else {
+      rootStyle.setProperty('--glass-top', surface.glassTop);
+      rootStyle.setProperty('--glass-bottom', surface.glassBottom);
+    }
     document.documentElement.classList.toggle('no-motion', !p.animations);
+    el.notch.classList.toggle('has-eyes', p.showEyes);
+    applyGameMode();
+    el.notch.classList.toggle('no-lyrics', !p.syncedLyrics);
+    if (!p.syncedLyrics) hideLyricLine();
+    else if (S.media.hasSession) { handleLyricsForMedia(); S.lyrics.idx = -2; updateLyricLine(); }
     el.notch.classList.toggle('no-viz', !p.showVisualizer);
     el.notch.classList.toggle('viz-dots', p.vizStyle === 'dots');
 
@@ -1733,8 +2104,9 @@
     el.notesCard.hidden = !p.cards.notes;
     el.clipCard.hidden = !p.cards.clipboard;
     el.agendaCard.hidden = !p.cards.agenda;
+    el.weatherCard.hidden = !p.cards.weather;
     el.statsCard.hidden = !p.cards.system;
-    el.toolsRight.hidden = !p.cards.agenda && !p.cards.system;
+    el.toolsRight.hidden = !p.cards.agenda && !p.cards.system && !p.cards.weather;
     el.toolsEmpty.hidden = CARD_KEYS.some((key) => p.cards[key]);
     if (!p.cards.agenda) closeAgendaForm();
     if (!p.tabs[S.activeTab]) switchTab(firstVisibleTab(), { keepPopovers: true });
@@ -1763,11 +2135,13 @@
     el.openHVal.textContent = p.openH;
     for (const cb of el.prefTabs) cb.checked = !!p.tabs[cb.dataset.prefTab];
     for (const cb of el.prefCards) cb.checked = !!p.cards[cb.dataset.prefCard];
-    el.prefShowClock.checked = p.showClock;
-    el.prefShowCover.checked = p.showCoverInIdle;
+    el.prefTheme.value = p.theme;
+    el.prefGameMode.checked = p.gameMode;
+    el.prefShowEyes.checked = p.showEyes;
     el.prefShowViz.checked = p.showVisualizer;
     el.prefVizStyle.value = p.vizStyle;
     el.prefOnlineCovers.checked = p.onlineCovers;
+    el.prefSyncedLyrics.checked = p.syncedLyrics;
     el.accentPicker.classList.toggle('auto', p.accentFromArt);
     for (const sw of el.swatches) {
       sw.classList.toggle('active', !p.accentFromArt && sw.dataset.color.toLowerCase() === p.accentColor);
@@ -1799,28 +2173,318 @@
 
   // ---------------------------------------------------------------- popovers + expand / collapse / pin
 
+  function closeOtherPopovers(keep) {
+    if (keep !== 'focus' && S.focusOpen) { S.focusOpen = false; el.focusPop.hidden = true; updateFocusUI(); }
+    if (keep !== 'ai' && S.aiOpen) { S.aiOpen = false; el.aiPop.hidden = true; el.aiBtn.classList.remove('active'); el.aiBtn.setAttribute('aria-pressed', 'false'); }
+    if (keep !== 'hands' && S.handsOpen) { S.handsOpen = false; el.handsPop.hidden = true; el.handsBtn.classList.remove('active'); el.handsBtn.setAttribute('aria-pressed', 'false'); }
+    if (keep !== 'settings' && S.settingsOpen) { S.settingsOpen = false; el.settingsPop.hidden = true; }
+  }
+
   function toggleSettingsPopover(force) {
     const open = typeof force === 'boolean' ? force : !S.settingsOpen;
+    if (open) closeOtherPopovers('settings');
     S.settingsOpen = open;
     el.settingsPop.hidden = !open;
     if (open) {
-      S.focusOpen = false;
-      el.focusPop.hidden = true;
-      updateFocusUI();
       syncPrefsUI();
+      syncAiUI();
       api.getAutostart().then((v) => { if (S.settingsOpen) el.autostartToggle.checked = !!v; }).catch(() => {});
+      syncWeatherSettings();
     } else {
       maybeCollapse();
     }
   }
 
   function closePopovers() {
-    let changed = false;
     const hadSettings = S.settingsOpen;
-    if (S.focusOpen) { S.focusOpen = false; el.focusPop.hidden = true; changed = true; }
-    if (S.settingsOpen) { S.settingsOpen = false; el.settingsPop.hidden = true; }
-    if (changed) updateFocusUI();
+    const hadFocus = S.focusOpen;
+    closeOtherPopovers('');
+    if (hadFocus) updateFocusUI();
     if (hadSettings && S.expanded) maybeCollapse();
+  }
+
+  // ---------------------------------------------------------------- AI chat
+
+  function syncAiUI() {
+    const a = S.ai;
+    el.aiProvider.value = a.provider;
+    el.aiBaseUrl.value = a.baseUrl;
+    el.aiModel.value = a.model;
+    el.aiKey.value = a.apiKey;
+    el.aiModelChip.textContent = a.model || 'Not set';
+  }
+
+  function renderAiMessages() {
+    if (!S.ai.messages.length && !S.ai.pending) {
+      el.aiMessages.innerHTML = '<div class="ai-empty">' + iconSvg('sparkle') +
+        '<strong>Connect any AI</strong>' +
+        '<span>Add your API key in Customize > AI, then ask anything here.</span>' +
+        '<button type="button" class="soft-btn" id="aiEmptySetupBtn">Open AI settings</button>' +
+        '</div>';
+      const b = $('#aiEmptySetupBtn', el.aiMessages);
+      if (b) b.addEventListener('click', openAiSettings);
+      return;
+    }
+    let html = S.ai.messages.map((m) =>
+      '<div class="ai-msg ' + m.role + '"><div class="ai-bubble">' + esc(m.content) + '</div></div>'
+    ).join('');
+    if (S.ai.pending) {
+      html += '<div class="ai-msg assistant"><div class="ai-bubble ai-thinking"><i></i><i></i><i></i></div></div>';
+    }
+    el.aiMessages.innerHTML = html;
+    el.aiMessages.scrollTop = el.aiMessages.scrollHeight;
+  }
+
+  function toggleAiPopover(force) {
+    const open = typeof force === 'boolean' ? force : !S.aiOpen;
+    if (open) closeOtherPopovers('ai');
+    S.aiOpen = open;
+    el.aiPop.hidden = !open;
+    el.aiBtn.classList.toggle('active', open);
+    el.aiBtn.setAttribute('aria-pressed', open ? 'true' : 'false');
+    if (open) {
+      syncAiUI();
+      renderAiMessages();
+      setTimeout(() => { try { el.aiInput.focus(); } catch { /* ignore */ } }, 40);
+    } else {
+      maybeCollapse();
+    }
+  }
+
+  function openAiSettings() {
+    toggleAiPopover(false);
+    toggleSettingsPopover(true);
+    setTimeout(() => {
+      try {
+        el.aiSettingsSection.scrollIntoView({ block: 'start' });
+        el.aiProvider.focus();
+      } catch { /* ignore */ }
+    }, 60);
+  }
+
+  function readAiInputs() {
+    const preset = AI_PRESETS[S.ai.provider] || AI_PRESETS.custom;
+    S.ai.baseUrl = String(el.aiBaseUrl.value || '').trim().slice(0, 300) || (S.ai.provider === 'custom' ? '' : preset.baseUrl);
+    S.ai.model = String(el.aiModel.value || '').trim().slice(0, 120) || (S.ai.provider === 'custom' ? '' : preset.model);
+    S.ai.apiKey = String(el.aiKey.value || '').trim().slice(0, 300);
+  }
+
+  function applyAiProvider(provider) {
+    if (!AI_PRESETS[provider]) return;
+    S.ai.provider = provider;
+    if (provider !== 'custom') {
+      S.ai.baseUrl = AI_PRESETS[provider].baseUrl;
+      S.ai.model = AI_PRESETS[provider].model;
+    }
+    syncAiUI();
+    saveState();
+  }
+
+  async function sendAiMessage(rawText) {
+    const content = String(rawText || '').trim().slice(0, 4000);
+    if (!content || S.ai.pending) return;
+    readAiInputs();
+    S.ai.messages.push({ role: 'user', content });
+    S.ai.pending = true;
+    renderAiMessages();
+    saveState();
+    let res;
+    try {
+      res = await api.aiChat({
+        baseUrl: S.ai.baseUrl,
+        apiKey: S.ai.apiKey,
+        model: S.ai.model,
+        messages: S.ai.messages.slice()
+      });
+    } catch (err) {
+      res = { ok: false, error: err && err.message ? err.message : 'Request failed' };
+    }
+    S.ai.pending = false;
+    if (!res || !res.ok) {
+      const msg = (res && res.error) || 'Could not reach the AI.';
+      S.ai.messages.push({ role: 'assistant', content: 'Error: ' + msg });
+      showToast(msg, { icon: 'alert', type: 'error', duration: 3200 });
+    } else {
+      S.ai.messages.push({ role: 'assistant', content: res.text });
+    }
+    if (S.ai.messages.length > 40) S.ai.messages = S.ai.messages.slice(-40);
+    renderAiMessages();
+    saveState();
+  }
+
+  async function testAiConnection() {
+    readAiInputs();
+    saveState();
+    el.aiTestBtn.disabled = true;
+    el.aiTestResult.className = 'setting-ok';
+    el.aiTestResult.textContent = 'Testing…';
+    let res;
+    try {
+      res = await api.aiChat({
+        baseUrl: S.ai.baseUrl,
+        apiKey: S.ai.apiKey,
+        model: S.ai.model,
+        messages: [{ role: 'user', content: 'Reply with the single word: OK' }]
+      });
+    } catch (err) {
+      res = { ok: false, error: err && err.message ? err.message : 'Request failed' };
+    }
+    el.aiTestBtn.disabled = false;
+    if (res && res.ok) {
+      el.aiTestResult.className = 'setting-ok';
+      el.aiTestResult.textContent = 'Connected';
+    } else {
+      el.aiTestResult.className = 'setting-ok error';
+      el.aiTestResult.textContent = 'Failed';
+      showToast((res && res.error) || 'Connection failed', { icon: 'alert', type: 'error', duration: 3600 });
+    }
+  }
+
+  // ---------------------------------------------------------------- hand control
+
+  const HAND_LINES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+
+  function updateHandsUI() {
+    const g = S.gesture;
+    const on = g.active && g.state !== 'stopped';
+    el.handsBtn.classList.toggle('active', on || S.handsOpen);
+    el.handsBtn.setAttribute('aria-pressed', (on || S.handsOpen) ? 'true' : 'false');
+    el.handsDot.className = 'hands-dot' + (g.state === 'ready' ? ' ready' : (g.state === 'error' ? ' error' : (on ? ' loading' : '')));
+    if (g.state === 'loading') el.handsStatus.textContent = 'Loading hand tracker…';
+    else if (g.state === 'ready') el.handsStatus.textContent = g.hand ? (g.pinching ? 'Pinching' : 'Tracking hand') : (g.message || 'Show your hand');
+    else if (g.state === 'error') el.handsStatus.textContent = g.message || 'Camera unavailable';
+    else if (g.state === 'stopped' || !on) el.handsStatus.textContent = 'Off';
+    el.handsPinch.hidden = !(g.state === 'ready' && g.hand && g.pinching);
+    el.handsToggleBtn.textContent = g.starting ? 'Starting…' : (on ? 'Stop hand control' : 'Start hand control');
+    el.handsToggleBtn.classList.toggle('primary-soft', !on);
+    el.handsToggleBtn.disabled = g.starting;
+    if (!el.handsPop.hidden) drawHands();
+  }
+
+  function drawHands() {
+    const canvas = el.handsCanvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    const g = S.gesture;
+    const accent = rootStyle.getPropertyValue('--accent-rgb').trim() || '122, 162, 255';
+
+    // soft frame
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, W - 2, H - 2);
+
+    const lm = g.landmarks;
+    if (!lm || lm.length < 21) {
+      ctx.fillStyle = 'rgba(235, 235, 245, 0.4)';
+      ctx.font = '600 22px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(g.state === 'ready' ? 'Show your hand to the camera' : 'Hand control is off', W / 2, H / 2);
+      return;
+    }
+    const pad = 34;
+    const px = (p) => pad + p[0] * (W - pad * 2);
+    const py = (p) => pad + p[1] * (H - pad * 2);
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = g.pinching ? 'rgba(255, 196, 84, 0.95)' : 'rgba(' + accent + ', 0.9)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    for (const [a, b] of HAND_LINES) {
+      ctx.moveTo(px(lm[a]), py(lm[a]));
+      ctx.lineTo(px(lm[b]), py(lm[b]));
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    for (const p of lm) {
+      ctx.beginPath();
+      ctx.arc(px(p), py(p), 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tips = [4, 8];
+    ctx.fillStyle = g.pinching ? 'rgba(255, 196, 84, 0.95)' : 'rgb(' + accent + ')';
+    for (const i of tips) {
+      ctx.beginPath();
+      ctx.arc(px(lm[i]), py(lm[i]), 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const mx = (px(lm[4]) + px(lm[8])) / 2;
+    const my = (py(lm[4]) + py(lm[8])) / 2;
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(mx, my, g.pinching ? 20 : 12, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  function toggleHandsPopover(force) {
+    const open = typeof force === 'boolean' ? force : !S.handsOpen;
+    if (open) closeOtherPopovers('hands');
+    S.handsOpen = open;
+    el.handsPop.hidden = !open;
+    el.handsBtn.classList.toggle('active', open || (S.gesture.active && S.gesture.state !== 'stopped'));
+    el.handsBtn.setAttribute('aria-pressed', (open || S.gesture.active) ? 'true' : 'false');
+    if (open) {
+      updateHandsUI();
+      drawHands();
+    } else {
+      maybeCollapse();
+    }
+  }
+
+  async function startHands() {
+    const g = S.gesture;
+    if (g.active || g.starting) return;
+    g.starting = true;
+    g.state = 'loading';
+    g.message = 'Loading hand tracker…';
+    updateHandsUI();
+    let res;
+    try { res = await api.startGesture(); } catch (err) { res = { ok: false, error: err && err.message }; }
+    g.starting = false;
+    if (!res || !res.ok) {
+      g.active = false;
+      g.state = 'error';
+      g.message = (res && res.error) || 'Could not start hand tracking.';
+      updateHandsUI();
+      showToast(g.message, { icon: 'alert', type: 'error', duration: 3200 });
+    }
+  }
+
+  async function stopHands() {
+    S.gesture.active = false;
+    S.gesture.starting = false;
+    S.gesture.state = 'stopped';
+    S.gesture.message = '';
+    S.gesture.hand = false;
+    S.gesture.pinching = false;
+    S.gesture.landmarks = [];
+    updateHandsUI();
+    try { await api.stopGesture(); } catch { /* ignore */ }
+  }
+
+  function onGestureStatus(data) {
+    const g = S.gesture;
+    const state = data && data.state ? data.state : 'stopped';
+    g.state = state;
+    g.message = data && data.message ? String(data.message) : '';
+    if (state === 'loading' || state === 'ready') g.active = true;
+    else if (state === 'stopped') { g.active = false; g.starting = false; g.hand = false; g.pinching = false; g.landmarks = []; }
+    else if (state === 'error') { g.starting = false; if (g.message) showToast(g.message, { icon: 'alert', type: 'error', duration: 3600 }); }
+    updateHandsUI();
+  }
+
+  function onGestureFrame(data) {
+    const g = S.gesture;
+    g.hand = !!(data && data.hand);
+    g.pinching = !!(data && data.pinch);
+    g.landmarks = data && Array.isArray(data.landmarks) ? data.landmarks : [];
+    if (S.handsOpen) updateHandsUI();
   }
 
   function firstVisibleTab() {
@@ -1958,6 +2622,7 @@
 
   async function ensureCamera() {
     if (S.camera.on || S.camera.starting) return;
+    if (S.gesture.active || S.gesture.starting) await stopHands();
     S.camera.starting = true;
     S.camera.error = '';
     updateCameraUI();
@@ -2187,6 +2852,8 @@
     el.pinBtn.addEventListener('click', togglePin);
     el.focusPill.addEventListener('click', () => toggleFocusPopover());
     el.settingsBtn.addEventListener('click', () => toggleSettingsPopover());
+    el.aiBtn.addEventListener('click', () => toggleAiPopover());
+    el.handsBtn.addEventListener('click', () => toggleHandsPopover());
     el.recBtn.addEventListener('click', toggleRecording);
 
     el.playBtn.addEventListener('click', togglePlay);
@@ -2252,6 +2919,14 @@
     });
     el.clipClearBtn.addEventListener('click', clearClipboard);
 
+    // weather
+    el.weatherCard.addEventListener('click', openWeatherSettings);
+    el.weatherCityInput.addEventListener('change', () => setWeatherCity(el.weatherCityInput.value));
+    el.weatherCityInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); el.weatherCityInput.blur(); }
+    });
+    el.weatherRefreshBtn.addEventListener('click', () => { refreshWeather(true); });
+
     // notes + agenda
     el.notesInput.addEventListener('input', onNotesInput);
     el.notesInput.addEventListener('blur', flushNotes);
@@ -2277,6 +2952,44 @@
 
     // settings popover
     el.settingsClose.addEventListener('click', () => toggleSettingsPopover(false));
+
+    // AI chat
+    el.aiClose.addEventListener('click', () => toggleAiPopover(false));
+    el.aiSettingsBtn.addEventListener('click', openAiSettings);
+    el.aiClearBtn.addEventListener('click', () => {
+      if (!S.ai.messages.length) return;
+      S.ai.messages = [];
+      renderAiMessages();
+      saveState();
+      showToast('Chat cleared', { icon: 'trash', duration: 1600 });
+    });
+    el.aiForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = el.aiInput.value;
+      if (!text.trim() || S.ai.pending) return;
+      el.aiInput.value = '';
+      sendAiMessage(text);
+    });
+    el.aiInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        if (el.aiForm.requestSubmit) el.aiForm.requestSubmit();
+        else el.aiForm.dispatchEvent(new Event('submit', { cancelable: true }));
+      }
+    });
+    el.aiProvider.addEventListener('change', () => { applyAiProvider(el.aiProvider.value); });
+    const onAiInput = () => { readAiInputs(); syncAiUI(); saveState(); };
+    el.aiBaseUrl.addEventListener('change', onAiInput);
+    el.aiModel.addEventListener('change', onAiInput);
+    el.aiKey.addEventListener('change', onAiInput);
+    el.aiTestBtn.addEventListener('click', () => { testAiConnection(); });
+
+    // hand control popover
+    el.handsClose.addEventListener('click', () => toggleHandsPopover(false));
+    el.handsToggleBtn.addEventListener('click', () => {
+      if (S.gesture.active || S.gesture.state === 'loading') stopHands();
+      else startHands();
+    });
 
     const onPref = (input, fn) => {
       input.addEventListener('change', () => { fn(); saveState(); });
@@ -2315,11 +3028,13 @@
     for (const sw of el.swatches) sw.addEventListener('click', () => setAccentColor(sw.dataset.color));
     onPref(el.prefSurface, () => { S.prefs.surface = el.prefSurface.value; applyPrefs(); });
     onPref(el.prefAnimations, () => { S.prefs.animations = el.prefAnimations.checked; applyPrefs(); });
-    onPref(el.prefShowClock, () => { S.prefs.showClock = el.prefShowClock.checked; applyPrefs(); });
-    onPref(el.prefShowCover, () => { S.prefs.showCoverInIdle = el.prefShowCover.checked; applyPrefs(); });
+    onPref(el.prefTheme, () => { S.prefs.theme = ['dark', 'light', 'system'].includes(el.prefTheme.value) ? el.prefTheme.value : 'dark'; applyPrefs(); });
+    onPref(el.prefGameMode, () => { S.prefs.gameMode = el.prefGameMode.checked; applyPrefs(); });
+    onPref(el.prefShowEyes, () => { S.prefs.showEyes = el.prefShowEyes.checked; applyPrefs(); });
     onPref(el.prefShowViz, () => { S.prefs.showVisualizer = el.prefShowViz.checked; applyPrefs(); });
     onPref(el.prefVizStyle, () => { S.prefs.vizStyle = el.prefVizStyle.value === 'dots' ? 'dots' : 'bars'; applyPrefs(); });
     onPref(el.prefOnlineCovers, () => setOnlineCovers(el.prefOnlineCovers.checked));
+    onPref(el.prefSyncedLyrics, () => { S.prefs.syncedLyrics = el.prefSyncedLyrics.checked; applyPrefs(); });
 
     for (const cb of el.prefTabs) {
       cb.addEventListener('change', () => {
@@ -2401,12 +3116,25 @@
         S.settingsOpen = false;
         el.settingsPop.hidden = true;
       }
+      if (S.aiOpen && !(t.closest && t.closest('#aiPop, #aiBtn'))) {
+        S.aiOpen = false;
+        el.aiPop.hidden = true;
+        el.aiBtn.classList.remove('active');
+        el.aiBtn.setAttribute('aria-pressed', 'false');
+      }
+      if (S.handsOpen && !(t.closest && t.closest('#handsPop, #handsBtn'))) {
+        S.handsOpen = false;
+        el.handsPop.hidden = true;
+        const on = S.gesture.active && S.gesture.state !== 'stopped';
+        el.handsBtn.classList.toggle('active', on);
+        el.handsBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
     }, true);
 
     // keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (S.focusOpen || S.settingsOpen) { closePopovers(); e.preventDefault(); return; }
+        if (S.focusOpen || S.settingsOpen || S.aiOpen || S.handsOpen) { closePopovers(); e.preventDefault(); return; }
         if (S.agendaOpen) { closeAgendaForm(); e.preventDefault(); return; }
         const active = document.activeElement;
         if (active && el.notch.contains(active) && active.matches && active.matches('textarea, input')) {
@@ -2484,6 +3212,8 @@
   // ---------------------------------------------------------------- helper events + clock tick
 
   function onHelperEvent(msg) {
+    if (msg.type === 'gesture') return;
+    if (msg.type === 'fullscreen') { onFullscreen(msg); return; }
     if (!msg || !msg.type) return;
     if (msg.type === 'ready' || msg.type === 'audio-ready') {
       if (!S.helperOk) { S.helperOk = true; updateStatsUI(); }
@@ -2534,6 +3264,9 @@
     buildViz();
     applyPrefs(true);
     syncPrefsUI();
+    syncAiUI();
+    renderAiMessages();
+    updateHandsUI();
 
     el.notesInput.value = S.notes;
     el.notesState.textContent = 'Saved';
@@ -2542,11 +3275,22 @@
     initShelf();
     renderClipboard();
     renderAgenda();
+    renderWeather();
     updateMediaUI();
     updateStatsUI();
     updateFocusUI();
 
+    if (window.matchMedia) {
+      const mqLight = window.matchMedia('(prefers-color-scheme: light)');
+      const onScheme = () => { if (S.prefs.theme === 'system') applyPrefs(); };
+      if (mqLight.addEventListener) mqLight.addEventListener('change', onScheme);
+      else if (mqLight.addListener) mqLight.addListener(onScheme);
+    }
+
     api.onCursorInside(onCursorInside);
+    api.onCursorPoint(onCursorPoint);
+    api.onGestureFrame(onGestureFrame);
+    api.onGestureStatus(onGestureStatus);
     api.onHelperEvent(onHelperEvent);
     api.onDownloads(onDownloads);
     api.onPinOpen(() => {
@@ -2559,7 +3303,9 @@
 
     tick();
     setInterval(tick, 200);
-    requestAnimationFrame(frame);
+    setInterval(() => { if (S.weather.city.trim()) refreshWeather(true); }, 15 * 60 * 1000);
+    if (S.weather.city.trim()) refreshWeather(true);
+    requestFrame();
 
     setTimeout(pollClipboard, 350);
     setInterval(pollClipboard, 900);
@@ -2611,7 +3357,23 @@
         focusFinish() { S.focus.running = true; S.focus.endsAt = Date.now() - 5; checkFocusDone(Date.now()); return true; },
         showToast(text, opts) { showToast(text, opts); },
         downloads(active) { onDownloads({ active: active || [], completed: [] }); },
-        setNotes(text) { el.notesInput.value = text; S.notes = text; el.notesInput.dispatchEvent(new Event('input')); }
+        setNotes(text) { el.notesInput.value = text; S.notes = text; el.notesInput.dispatchEvent(new Event('input')); },
+        cursorPoint(dx, dy) { onCursorPoint({ dx, dy }); return { x: eye.tx, y: eye.ty }; },
+        ai() { return { ...S.ai, messages: S.ai.messages.slice() }; },
+        openAi() { return toggleAiPopover(true); },
+        openHands() { return toggleHandsPopover(true); },
+        gestureState() { return { ...S.gesture, landmarks: S.gesture.landmarks.length }; },
+        gestureStatus(data) { onGestureStatus(data); },
+        gestureFrame(data) { onGestureFrame(data); },
+        lyricsSet(lrc) { S.lyrics.key = 'debug'; S.lyrics.lines = parseLrc(lrc); S.lyrics.idx = -2; updateLyricLine(); return S.lyrics.lines.length; },
+        lyricState() { return { hidden: el.lyricLine.hidden, text: el.lyricLine.textContent, lines: S.lyrics.lines.length, idx: S.lyrics.idx }; },
+        fetchLyrics(info) { return api.fetchLyrics(info); },
+        weather() { return JSON.parse(JSON.stringify(S.weather)); },
+        setWeatherCity(city) { setWeatherCity(city); return true; },
+        refreshWeather() { refreshWeather(true); return true; },
+        openWeatherSettings() { openWeatherSettings(); return true; },
+        game() { return { gameMode: S.prefs.gameMode, active: S.fullscreen.active, app: S.fullscreen.app, hidden: S.gameHidden }; },
+        fullscreen(active, app) { onFullscreen({ active, app: app || '' }); return this.game(); }
       };
     }
   }

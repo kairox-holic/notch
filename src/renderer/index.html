@@ -15,7 +15,10 @@
       <!-- compact idle pill -->
       <div class="idle-view" id="idleView" aria-hidden="true">
         <div class="idle-side idle-left"><div class="idle-left-inner" id="idleLeft"></div></div>
-        <div class="lens" aria-hidden="true"><span class="lens-glass"></span></div>
+        <div class="lens" aria-hidden="true">
+          <span class="lens-glass"></span>
+          <div class="eyes" id="eyes"><span class="eye"><i class="pupil"></i></span><span class="eye"><i class="pupil"></i></span></div>
+        </div>
         <div class="idle-side idle-right"><div class="idle-right-inner" id="idleRight"></div></div>
       </div>
 
@@ -33,6 +36,8 @@
             <button class="pill focus-pill" id="focusPill" title="Focus timer"><span data-icon="clock"></span><span id="focusPillText">Focus</span></button>
             <button class="icon-btn rec-btn" id="recBtn" title="Record screen"><span data-icon="record" id="recIcon"></span><span id="recBtnText" class="rec-pill-text" hidden>00:00</span></button>
             <button class="icon-btn" id="pinBtn" title="Keep open" aria-pressed="false"><span data-icon="pin"></span></button>
+            <button class="icon-btn" id="aiBtn" title="Ask AI" aria-pressed="false"><span data-icon="sparkle"></span></button>
+            <button class="icon-btn" id="handsBtn" title="Hand control" aria-pressed="false"><span data-icon="hand"></span></button>
             <button class="icon-btn" id="settingsBtn" title="Settings"><span data-icon="settings"></span></button>
           </div>
         </header>
@@ -54,6 +59,7 @@
                   <div class="track-title" id="trackTitle">Nothing playing</div>
                   <div class="track-artist" id="trackArtist">Play a song in any app to see it here.</div>
                   <div class="track-album" id="trackAlbum"></div>
+                  <div class="track-lyric" id="lyricLine" hidden></div>
                 </div>
                 <div class="progress disabled" id="progress" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                   <div class="progress-track" id="progressTrack">
@@ -120,6 +126,16 @@
               </div>
 
               <div class="tools-right">
+                <div class="card weather-card" id="weatherCard" title="Weather. Click to change your city.">
+                  <span class="weather-icon" id="weatherIcon" data-icon="cloudSun"></span>
+                  <div class="weather-temp" id="weatherTemp">--°</div>
+                  <div class="weather-text">
+                    <div class="weather-city" id="weatherCity">Set your city</div>
+                    <div class="weather-desc" id="weatherDesc">Click to choose in Settings</div>
+                  </div>
+                  <div class="weather-hl" id="weatherHL"></div>
+                </div>
+
                 <div class="card agenda-card">
                   <div class="card-head">
                     <div class="card-title"><span data-icon="calendar"></span>Agenda</div>
@@ -213,6 +229,39 @@
           </div>
         </div>
 
+        <!-- AI POPOVER -->
+        <div class="popover ai-pop" id="aiPop" hidden>
+          <div class="pop-head">
+            <div class="pop-title"><span data-icon="sparkle"></span>Ask AI <span class="ai-model-chip" id="aiModelChip"></span></div>
+            <div class="pop-head-actions">
+              <button class="icon-btn tiny" id="aiClearBtn" title="Clear chat"><span data-icon="trash"></span></button>
+              <button class="icon-btn tiny" id="aiSettingsBtn" title="AI settings"><span data-icon="settings"></span></button>
+              <button class="icon-btn tiny" id="aiClose" title="Close"><span data-icon="x"></span></button>
+            </div>
+          </div>
+          <div class="ai-messages" id="aiMessages"></div>
+          <form class="ai-form" id="aiForm">
+            <textarea id="aiInput" rows="1" placeholder="Ask anything…" spellcheck="false" aria-label="Message"></textarea>
+            <button type="submit" class="soft-btn primary-soft ai-send" id="aiSendBtn" title="Send"><span data-icon="send"></span></button>
+          </form>
+        </div>
+
+        <!-- HAND CONTROL POPOVER -->
+        <div class="popover hands-pop" id="handsPop" hidden>
+          <div class="pop-head">
+            <div class="pop-title"><span data-icon="hand"></span>Hand control</div>
+            <button class="icon-btn tiny" id="handsClose" title="Close"><span data-icon="x"></span></button>
+          </div>
+          <canvas class="hands-canvas" id="handsCanvas" width="552" height="312"></canvas>
+          <div class="hands-status">
+            <span class="hands-dot" id="handsDot"></span>
+            <span id="handsStatus">Off</span>
+            <span class="hands-pinch" id="handsPinch" hidden>Pinching</span>
+          </div>
+          <div class="hands-help">Point your index finger to move the cursor. Pinch to click and hold. Drag a window title bar or tab while pinching.</div>
+          <button class="soft-btn primary-soft hands-toggle" id="handsToggleBtn">Start hand control</button>
+        </div>
+
         <!-- SETTINGS POPOVER -->
         <div class="popover settings-pop" id="settingsPop" hidden>
           <div class="pop-head">
@@ -222,6 +271,17 @@
           <div class="settings-scroll">
             <section class="settings-section">
               <div class="section-title">Look</div>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Theme</div>
+                  <div class="setting-sub">Appearance of the open notch</div>
+                </div>
+                <select id="prefTheme" class="select-input" aria-label="Theme">
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                  <option value="system">System</option>
+                </select>
+              </label>
               <label class="setting-row">
                 <div>
                   <div class="setting-name">Match cover art colors</div>
@@ -247,7 +307,7 @@
               <label class="setting-row">
                 <div>
                   <div class="setting-name">Surface</div>
-                  <div class="setting-sub">Background tone</div>
+                  <div class="setting-sub">Tone of the dark glass</div>
                 </div>
                 <select id="prefSurface" class="select-input" aria-label="Surface">
                   <option value="midnight">Midnight</option>
@@ -320,6 +380,7 @@
                 <label class="check-chip"><input type="checkbox" data-pref-card="notes"><span>Scratchpad</span></label>
                 <label class="check-chip"><input type="checkbox" data-pref-card="clipboard"><span>Clipboard</span></label>
                 <label class="check-chip"><input type="checkbox" data-pref-card="agenda"><span>Agenda</span></label>
+                <label class="check-chip"><input type="checkbox" data-pref-card="weather"><span>Weather</span></label>
                 <label class="check-chip"><input type="checkbox" data-pref-card="system"><span>System</span></label>
               </div>
             </section>
@@ -328,17 +389,10 @@
               <div class="section-title">Idle pill &amp; media</div>
               <label class="setting-row">
                 <div>
-                  <div class="setting-name">Show clock</div>
-                  <div class="setting-sub">Time in the idle pill</div>
+                  <div class="setting-name">Show eyes</div>
+                  <div class="setting-sub">Eyes in the idle pill that follow your cursor</div>
                 </div>
-                <input type="checkbox" id="prefShowClock" class="switch" aria-label="Show clock">
-              </label>
-              <label class="setting-row">
-                <div>
-                  <div class="setting-name">Show cover art in idle pill</div>
-                  <div class="setting-sub">Small cover next to the visualizer</div>
-                </div>
-                <input type="checkbox" id="prefShowCover" class="switch" aria-label="Show cover art in idle pill">
+                <input type="checkbox" id="prefShowEyes" class="switch" aria-label="Show eyes">
               </label>
               <label class="setting-row">
                 <div>
@@ -364,10 +418,82 @@
                 </div>
                 <input type="checkbox" id="prefOnlineCovers" class="switch" aria-label="Online cover lookup">
               </label>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Show synced lyrics</div>
+                  <div class="setting-sub">Current lyric line in the Media tab</div>
+                </div>
+                <input type="checkbox" id="prefSyncedLyrics" class="switch" aria-label="Show synced lyrics">
+              </label>
+            </section>
+
+            <section class="settings-section" id="weatherSettingsSection">
+              <div class="section-title">Weather</div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-name">City</div>
+                  <div class="setting-sub">Used for the weather card. No API key needed.</div>
+                </div>
+              </div>
+              <input type="text" id="weatherCityInput" class="text-input" placeholder="e.g. London" spellcheck="false" autocomplete="off" aria-label="Weather city">
+              <div class="setting-row weather-refresh-row">
+                <div class="setting-ok" id="weatherStatus"></div>
+                <button type="button" class="soft-btn" id="weatherRefreshBtn">Refresh</button>
+              </div>
+            </section>
+
+            <section class="settings-section" id="aiSettingsSection">
+              <div class="section-title">AI</div>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Provider</div>
+                  <div class="setting-sub">Works with any OpenAI-compatible API</div>
+                </div>
+                <select id="aiProvider" class="select-input" aria-label="AI provider">
+                  <option value="openai">OpenAI</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="groq">Groq</option>
+                  <option value="gemini">Gemini</option>
+                  <option value="ollama">Ollama (local)</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </label>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-name">API endpoint</div>
+                  <div class="setting-sub">Base URL, or the full chat URL</div>
+                </div>
+              </div>
+              <input type="text" id="aiBaseUrl" class="text-input" placeholder="https://api.openai.com/v1" spellcheck="false" autocomplete="off" aria-label="AI API endpoint">
+              <div class="setting-row">
+                <div>
+                  <div class="setting-name">Model</div>
+                  <div class="setting-sub">Model name from your provider</div>
+                </div>
+              </div>
+              <input type="text" id="aiModel" class="text-input" placeholder="gpt-4o-mini" spellcheck="false" autocomplete="off" aria-label="AI model">
+              <div class="setting-row">
+                <div>
+                  <div class="setting-name">API key</div>
+                  <div class="setting-sub">Stays on this PC. Not needed for Ollama.</div>
+                </div>
+              </div>
+              <input type="password" id="aiKey" class="text-input" placeholder="Paste your API key" autocomplete="off" aria-label="AI API key">
+              <div class="setting-row ai-test-row">
+                <div class="setting-ok" id="aiTestResult"></div>
+                <button type="button" class="soft-btn" id="aiTestBtn">Test connection</button>
+              </div>
             </section>
 
             <section class="settings-section">
               <div class="section-title">System</div>
+              <label class="setting-row">
+                <div>
+                  <div class="setting-name">Game Mode</div>
+                  <div class="setting-sub">Hide Notch while a fullscreen game is running</div>
+                </div>
+                <input type="checkbox" id="prefGameMode" class="switch" aria-label="Game Mode">
+              </label>
               <label class="setting-row">
                 <div>
                   <div class="setting-name">Start with Windows</div>

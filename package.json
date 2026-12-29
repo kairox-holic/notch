@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node scripts/start.js",
     "helper": "dotnet publish helper/NotchHelper/NotchHelper.csproj -c Release -o helper/publish",
-    "build:helper": "dotnet publish helper/NotchHelper/NotchHelper.csproj -c Release -o helper/publish"
+    "build:helper": "dotnet publish helper/NotchHelper/NotchHelper.csproj -c Release -o helper/publish",
+    "build:win": "node scripts/build-win.js"
   },
   "dependencies": {
     "adm-zip": "^0.5.16"

@@ -40,8 +40,52 @@ internal static class Program
     {
         _ = Task.Run(AudioCaptureLoop);
         _ = Task.Run(StatsLoopAsync);
+        _ = Task.Run(MouseInputLoop);
+        _ = Task.Run(FullscreenLoop);
         Emit(new { type = "core-ready" });
         await Task.Delay(Timeout.Infinite);
+    }
+
+    // ---------------------------------------------------------------- mouse control (hand gestures)
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extraInfo);
+
+    private const uint MouseLeftDown = 0x0002;
+    private const uint MouseLeftUp = 0x0004;
+
+    private static void MouseInputLoop()
+    {
+        try
+        {
+            string? line;
+            while ((line = Console.In.ReadLine()) != null)
+            {
+                try
+                {
+                    var parts = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length < 2 || parts[0] != "mouse") continue;
+                    if (parts[1] == "move" && parts.Length >= 4 &&
+                        int.TryParse(parts[2], out int x) && int.TryParse(parts[3], out int y))
+                    {
+                        SetCursorPos(x, y);
+                    }
+                    else if (parts[1] == "down")
+                    {
+                        mouse_event(MouseLeftDown, 0, 0, 0, UIntPtr.Zero);
+                    }
+                    else if (parts[1] == "up")
+                    {
+                        mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero);
+                    }
+                }
+                catch { /* ignore malformed commands */ }
+            }
+        }
+        catch { /* input closed */ }
     }
 
     // ---------------------------------------------------------------- audio visualizer
@@ -149,6 +193,110 @@ internal static class Program
         }
 
         Emit(new { type = "audio", levels });
+    }
+
+    // ---------------------------------------------------------------- fullscreen game detection
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder sb, int max);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO info);
+
+    private static void FullscreenLoop()
+    {
+        bool lastActive = false;
+        string lastApp = "";
+        while (true)
+        {
+            Thread.Sleep(800);
+            try
+            {
+                bool active = false;
+                string app = "";
+                IntPtr hwnd = GetForegroundWindow();
+                if (hwnd != IntPtr.Zero && IsWindowVisible(hwnd) && !IsIconic(hwnd))
+                {
+                    var cls = new System.Text.StringBuilder(128);
+                    GetClassName(hwnd, cls, cls.Capacity);
+                    string className = cls.ToString();
+                    bool shell = className == "Progman" || className == "WorkerW" || className == "Shell_TrayWnd" || className == "Shell_SecondaryTrayWnd";
+                    if (!shell && GetWindowRect(hwnd, out RECT rect))
+                    {
+                        IntPtr mon = MonitorFromWindow(hwnd, 2);
+                        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                        if (mon != IntPtr.Zero && GetMonitorInfo(mon, ref info))
+                        {
+                            var m = info.rcMonitor;
+                            bool covers = rect.Left <= m.Left + 2 && rect.Top <= m.Top + 2 &&
+                                          rect.Right >= m.Right - 2 && rect.Bottom >= m.Bottom - 2;
+                            if (covers)
+                            {
+                                GetWindowThreadProcessId(hwnd, out uint pid);
+                                if (pid != 0 && pid != (uint)Environment.ProcessId)
+                                {
+                                    try
+                                    {
+                                        var proc = System.Diagnostics.Process.GetProcessById((int)pid);
+                                        string name = proc.ProcessName.ToLowerInvariant();
+                                        if (name != "explorer" && name != "notchhelper")
+                                        {
+                                            active = true;
+                                            app = proc.ProcessName;
+                                        }
+                                    }
+                                    catch { /* process went away */ }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (active != lastActive || app != lastApp)
+                {
+                    lastActive = active;
+                    lastApp = app;
+                    Emit(new { type = "fullscreen", active, app });
+                }
+            }
+            catch { /* ignore detection errors */ }
+        }
     }
 
     // ---------------------------------------------------------------- system stats

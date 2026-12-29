@@ -14,9 +14,17 @@ contextBridge.exposeInMainWorld('notch', {
   hello: () => ipcRenderer.send('notch:hello'),
   setHitRect: (rect) => ipcRenderer.send('notch:set-hit-rect', rect),
   onCursorInside: (cb) => subscribe('cursor-inside', cb),
+  onCursorPoint: (cb) => subscribe('cursor-point', cb),
   onHelperEvent: (cb) => subscribe('helper-event', cb),
   onDownloads: (cb) => subscribe('downloads:update', cb),
   onPinOpen: (cb) => subscribe('notch:pin-open', cb),
+  onGestureFrame: (cb) => subscribe('gesture:frame', cb),
+  onGestureStatus: (cb) => subscribe('gesture:status', cb),
+  startGesture: () => ipcRenderer.invoke('gesture:start'),
+  stopGesture: () => ipcRenderer.invoke('gesture:stop'),
+  aiChat: (payload) => ipcRenderer.invoke('ai:chat', payload),
+  fetchLyrics: (info) => ipcRenderer.invoke('lyrics:get', info),
+  getWeather: (info) => ipcRenderer.invoke('weather:get', info),
 
   helperCommand: (cmd) => ipcRenderer.send('helper:command', cmd),
 
@@ -34,6 +42,8 @@ contextBridge.exposeInMainWorld('notch', {
 
   getCaptureSource: () => ipcRenderer.invoke('recording:source'),
   saveRecording: (data) => ipcRenderer.invoke('recording:save', { data }),
+
+  setGameHidden: (hidden) => ipcRenderer.send('game:set-hidden', !!hidden),
 
   getAutostart: () => ipcRenderer.invoke('app:get-autostart'),
   setAutostart: (enabled) => ipcRenderer.invoke('app:set-autostart', enabled),

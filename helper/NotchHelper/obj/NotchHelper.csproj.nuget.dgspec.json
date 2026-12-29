@@ -20,7 +20,7 @@
           "net9.0-windows"
         ],
         "sources": {
-          "C:\\Users\\LENOVO\\Downloads\\notch\\helper\\nuget-local": {}
+          "https://api.nuget.org/v3/index.json": {}
         },
         "frameworks": {
           "net9.0-windows7.0": {

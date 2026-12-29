@@ -7,6 +7,7 @@ const {
 const path = require('node:path');
 const fs = require('node:fs');
 const https = require('node:https');
+const http = require('node:http');
 const { spawn } = require('node:child_process');
 const readline = require('node:readline');
 const AdmZip = require('adm-zip');
@@ -25,9 +26,19 @@ let quitting = false;
 let hitRect = { ...IDLE_RECT };
 let cursorInside = false;
 let cursorTimer = null;
+let lastCursorSent = '';
+let gestureWin = null;
+let gestureServer = null;
+let gesturePort = 0;
+let gesturePinched = false;
+let gameHidden = false;
+let aiChatSeq = 0;
 let downloadTimer = null;
+let downloadWatcher = null;
+let downloadDebounce = null;
 let downloadsDir = '';
 const activeDownloads = new Map();
+let clipImageCache = null;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 if (process.platform === 'win32') app.setAppUserModelId('com.notch.windows');
@@ -74,8 +85,14 @@ function onReady() {
 
 app.on('before-quit', () => {
   quitting = true;
+  stopGesture();
   if (cursorTimer) clearInterval(cursorTimer);
   if (downloadTimer) clearInterval(downloadTimer);
+  if (downloadDebounce) clearTimeout(downloadDebounce);
+  if (downloadWatcher) {
+    try { downloadWatcher.close(); } catch { /* ignore */ }
+    downloadWatcher = null;
+  }
   globalShortcut.unregisterAll();
   if (helper) {
     try { helper.stdin.end(); helper.kill(); } catch { /* ignore */ }
@@ -156,7 +173,7 @@ function sendToRenderer(channel, payload) {
 }
 
 function openPinned() {
-  if (!win) return;
+  if (!win || gameHidden) return;
   win.showInactive();
   win.setAlwaysOnTop(true, 'screen-saver');
   sendToRenderer('notch:pin-open');
@@ -180,6 +197,15 @@ function checkCursor() {
     cursorInside = inside;
     setIgnore(!inside);
     sendToRenderer('cursor-inside', inside);
+  }
+
+  // Cursor position relative to the notch center, for the idle eyes.
+  const dx = Math.round(pt.x - (wx + hitRect.x + hitRect.w / 2));
+  const dy = Math.round(pt.y - (wy + hitRect.y + hitRect.h / 2));
+  const key = dx + ',' + dy;
+  if (key !== lastCursorSent) {
+    lastCursorSent = key;
+    sendToRenderer('cursor-point', { dx, dy });
   }
 }
 
@@ -471,6 +497,33 @@ function registerIpc() {
     sendToRenderer('cursor-inside', cursorInside);
   });
 
+  ipcMain.handle('ai:chat', (_e, payload) => aiChat(payload));
+  ipcMain.handle('lyrics:get', (_e, info) => fetchLyrics(info));
+  ipcMain.handle('weather:get', (_e, info) => fetchWeather(info));
+
+  ipcMain.on('game:set-hidden', (_e, hidden) => {
+    gameHidden = !!hidden;
+    if (!win || win.isDestroyed()) return;
+    if (gameHidden) {
+      if (win.isVisible()) win.hide();
+      cursorInside = false;
+      setIgnore(true);
+      sendToRenderer('cursor-inside', false);
+    } else {
+      if (!win.isVisible()) win.showInactive();
+      win.setAlwaysOnTop(true, 'screen-saver');
+      checkCursor();
+      sendToRenderer('cursor-inside', cursorInside);
+    }
+  });
+
+  ipcMain.handle('gesture:start', () => startGesture());
+  ipcMain.handle('gesture:stop', () => { stopGesture(); return { ok: true }; });
+  ipcMain.on('gesture:frame', (_e, data) => onGestureFrame(data));
+  ipcMain.on('gesture:status', (_e, data) => {
+    sendToRenderer('gesture:status', data);
+  });
+
   ipcMain.on('helper:command', (_e, cmd) => {
     if (typeof cmd !== 'string' || !cmd.trim()) return;
     if (mediaBridge && mediaBridge.stdin.writable) {
@@ -549,8 +602,18 @@ function registerIpc() {
       const img = clipboard.readImage();
       if (!img.isEmpty()) {
         const size = img.getSize();
+        const bmp = img.toBitmap();
+        let sig = bmp.length + ':' + size.width + 'x' + size.height + ':';
+        const step = Math.max(1, Math.floor(bmp.length / 512));
+        let hash = 2166136261;
+        for (let i = 0; i < bmp.length; i += step) hash = Math.imul(hash ^ bmp[i], 16777619);
+        sig += hash >>> 0;
+        if (clipImageCache && clipImageCache.sig === sig) {
+          return { type: 'image', dataUrl: clipImageCache.dataUrl, width: size.width, height: size.height };
+        }
         const dataUrl = img.toDataURL();
         if (dataUrl.length <= 7000000) {
+          clipImageCache = { sig, dataUrl };
           return { type: 'image', dataUrl, width: size.width, height: size.height };
         }
       }
@@ -639,6 +702,360 @@ function registerIpc() {
 
 function loginArgs() {
   return app.isPackaged ? [] : [app.getAppPath()];
+}
+
+// ------------------------------------------------------------------ AI chat
+
+function aiChat(payload) {
+  const req = payload && typeof payload === 'object' ? payload : {};
+  const baseUrl = String(req.baseUrl || '').trim();
+  const apiKey = String(req.apiKey || '').trim();
+  const model = String(req.model || '').trim();
+  const messages = Array.isArray(req.messages) ? req.messages : [];
+
+  if (!baseUrl) return Promise.resolve({ ok: false, error: 'Add the API endpoint in Customize > AI.' });
+  if (!model) return Promise.resolve({ ok: false, error: 'Add a model name in Customize > AI.' });
+  if (!messages.length) return Promise.resolve({ ok: false, error: 'Write a message first.' });
+
+  let endpoint;
+  try {
+    const raw = /^https?:\/\//i.test(baseUrl) ? baseUrl : 'https://' + baseUrl;
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('bad protocol');
+    parsed.pathname = parsed.pathname.replace(/\/+$/, '') + (/\/chat\/completions$/i.test(parsed.pathname.replace(/\/+$/, '')) ? '' : '/chat/completions');
+    parsed.search = '';
+    parsed.hash = '';
+    endpoint = parsed;
+  } catch {
+    return Promise.resolve({ ok: false, error: 'The API endpoint is not a valid URL.' });
+  }
+
+  const clean = messages
+    .filter((m) => m && (m.role === 'user' || m.role === 'assistant' || m.role === 'system') && typeof m.content === 'string')
+    .slice(-20)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 8000) }));
+
+  const body = Buffer.from(JSON.stringify({
+    model,
+    messages: [{ role: 'system', content: 'You are a helpful assistant inside a small desktop notch. Answer briefly and clearly.' }, ...clean],
+    temperature: 0.7,
+    stream: false
+  }), 'utf8');
+
+  const lib = endpoint.protocol === 'https:' ? https : http;
+  const seq = ++aiChatSeq;
+
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      resolve(value);
+    };
+    const headers = {
+      'Content-Type': 'application/json',
+      'Content-Length': body.length,
+      Accept: 'application/json',
+      'User-Agent': 'Notch/1.0 (Windows)'
+    };
+    if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+    if (/openrouter\.ai$/i.test(endpoint.hostname)) {
+      headers['HTTP-Referer'] = 'https://github.com/kairox-holic/notch';
+      headers['X-Title'] = 'Notch';
+    }
+
+    const request = lib.request(endpoint, { method: 'POST', headers }, (res) => {
+      const chunks = [];
+      let total = 0;
+      res.on('data', (chunk) => {
+        total += chunk.length;
+        if (total > 2 * 1024 * 1024) { request.destroy(new Error('Response too large')); return; }
+        chunks.push(chunk);
+      });
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let data = null;
+        try { data = JSON.parse(text); } catch { data = null; }
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          const msg = data && data.error && (data.error.message || data.error) || data && data.message || ('HTTP ' + res.statusCode);
+          finish({ ok: false, error: String(typeof msg === 'string' ? msg : JSON.stringify(msg)).slice(0, 400) });
+          return;
+        }
+        const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
+        let content = choice && choice.message ? choice.message.content : '';
+        if (Array.isArray(content)) content = content.map((p) => (p && (p.text || p.content)) || '').join('');
+        content = typeof content === 'string' ? content.trim() : '';
+        if (!content) { finish({ ok: false, error: 'The AI returned an empty answer.' }); return; }
+        finish({ ok: true, text: content.slice(0, 12000), seq });
+      });
+      res.on('error', (err) => finish({ ok: false, error: err.message }));
+    });
+    request.setTimeout(60000, () => request.destroy(new Error('The request timed out. Check the endpoint, model, and your connection.')));
+    request.on('error', (err) => finish({ ok: false, error: err.message || 'Network error' }));
+    request.end(body);
+  });
+}
+
+// ------------------------------------------------------------------ synced lyrics (LRCLIB)
+
+const lyricsCache = new Map();
+const LYRICS_TTL = 3 * 60 * 60 * 1000;
+
+function lyricsGetJson(url, timeoutMs, maxBytes) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try { parsed = new URL(url); } catch { reject(new Error('Bad URL')); return; }
+    if (parsed.protocol !== 'https:') { reject(new Error('HTTPS required')); return; }
+    const req = https.get(parsed, {
+      headers: {
+        'User-Agent': 'Notch/1.0 (Windows) - https://github.com/kairox-holic/notch',
+        Accept: 'application/json'
+      }
+    }, (res) => {
+      if (res.statusCode !== 200) { res.resume(); reject(new Error('HTTP ' + res.statusCode)); return; }
+      const chunks = [];
+      let total = 0;
+      res.on('data', (chunk) => {
+        total += chunk.length;
+        if (total > maxBytes) { req.destroy(new Error('Too large')); return; }
+        chunks.push(chunk);
+      });
+      res.on('end', () => {
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+        catch { reject(new Error('Bad JSON')); }
+      });
+      res.on('error', reject);
+    });
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('Timed out')));
+    req.on('error', reject);
+  });
+}
+
+async function fetchLyrics(info) {
+  const title = String(info && info.title || '').trim().slice(0, 200);
+  const artist = String(info && info.artist || '').trim().slice(0, 200);
+  const album = String(info && info.album || '').trim().slice(0, 200);
+  const duration = Math.max(0, Math.round(Number(info && info.duration) || 0));
+  if (!title || !artist) return { ok: false };
+
+  const key = (title + '|' + artist + '|' + album + '|' + duration).toLowerCase();
+  const cached = lyricsCache.get(key);
+  if (cached && Date.now() - cached.at < LYRICS_TTL) return cached.value;
+
+  const q = (params) => Object.entries(params)
+    .filter(([, v]) => v !== '' && v != null)
+    .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(String(v)))
+    .join('&');
+
+  let found = null;
+  try {
+    const getUrl = 'https://lrclib.net/api/get?' + q({
+      track_name: title, artist_name: artist, album_name: album, duration: duration || ''
+    });
+    const one = await lyricsGetJson(getUrl, 9000, 1536 * 1024);
+    if (one && typeof one.syncedLyrics === 'string' && one.syncedLyrics.trim()) found = one;
+  } catch { /* fall back to search */ }
+
+  if (!found) {
+    try {
+      const list = await lyricsGetJson('https://lrclib.net/api/search?' + q({ track_name: title, artist_name: artist }), 9000, 1536 * 1024);
+      const items = Array.isArray(list) ? list : [];
+      let best = null;
+      let bestDiff = Infinity;
+      for (const it of items) {
+        if (!it || typeof it.syncedLyrics !== 'string' || !it.syncedLyrics.trim()) continue;
+        const diff = duration > 0 && it.duration ? Math.abs(Number(it.duration) - duration) : 0;
+        if (diff < bestDiff) { best = it; bestDiff = diff; }
+      }
+      if (best && bestDiff <= 15) found = best;
+    } catch { /* no lyrics */ }
+  }
+
+  const value = found
+    ? { ok: true, syncedLyrics: String(found.syncedLyrics).slice(0, 60000), plainLyrics: String(found.plainLyrics || '').slice(0, 60000), track: String(found.trackName || title), artist: String(found.artistName || artist) }
+    : { ok: false, syncedLyrics: '', plainLyrics: '' };
+  lyricsCache.set(key, { at: Date.now(), value });
+  if (lyricsCache.size > 60) {
+    const oldest = lyricsCache.keys().next().value;
+    lyricsCache.delete(oldest);
+  }
+  return value;
+}
+
+// ------------------------------------------------------------------ weather (Open-Meteo, no API key)
+
+const weatherCache = new Map();
+const WEATHER_TTL = 10 * 60 * 1000;
+
+async function fetchWeather(info) {
+  const city = String(info && info.city || '').trim().slice(0, 80);
+  if (!city) return { ok: false, error: 'Set your city in Settings.' };
+  const key = city.toLowerCase();
+  const cached = weatherCache.get(key);
+  if (cached && Date.now() - cached.at < WEATHER_TTL) return cached.value;
+
+  try {
+    const geoUrl = 'https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) +
+      '&count=1&language=en&format=json';
+    const geo = await lyricsGetJson(geoUrl, 9000, 512 * 1024);
+    const place = geo && Array.isArray(geo.results) ? geo.results[0] : null;
+    if (!place) return { ok: false, error: 'City not found. Check the spelling.' };
+
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + encodeURIComponent(place.latitude) +
+      '&longitude=' + encodeURIComponent(place.longitude) +
+      '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m' +
+      '&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1';
+    const data = await lyricsGetJson(url, 9000, 1024 * 1024);
+    const cur = data && data.current;
+    if (!cur || typeof cur.temperature_2m !== 'number') {
+      return { ok: false, error: 'Weather data is not available right now.' };
+    }
+    const daily = data.daily || {};
+    const value = {
+      ok: true,
+      city: place.name || city,
+      region: place.admin1 || '',
+      country: place.country_code || '',
+      temp: Math.round(cur.temperature_2m),
+      feels: typeof cur.apparent_temperature === 'number' ? Math.round(cur.apparent_temperature) : null,
+      code: cur.weather_code,
+      hi: Array.isArray(daily.temperature_2m_max) && daily.temperature_2m_max.length ? Math.round(daily.temperature_2m_max[0]) : null,
+      lo: Array.isArray(daily.temperature_2m_min) && daily.temperature_2m_min.length ? Math.round(daily.temperature_2m_min[0]) : null,
+      humidity: typeof cur.relative_humidity_2m === 'number' ? Math.round(cur.relative_humidity_2m) : null,
+      wind: typeof cur.wind_speed_10m === 'number' ? Math.round(cur.wind_speed_10m) : null,
+      at: Date.now()
+    };
+    weatherCache.set(key, { at: Date.now(), value });
+    if (weatherCache.size > 30) weatherCache.delete(weatherCache.keys().next().value);
+    return value;
+  } catch {
+    return { ok: false, error: 'Could not load weather. Check your internet connection.' };
+  }
+}
+
+// ------------------------------------------------------------------ hand gestures
+
+function helperMouse(command) {
+  if (!helper || !helper.stdin || !helper.stdin.writable) return;
+  try { helper.stdin.write(command + '\n'); } catch { /* helper went away */ }
+}
+
+function releaseGestureMouse() {
+  if (!gesturePinched) return;
+  gesturePinched = false;
+  helperMouse('mouse up');
+}
+
+function onGestureFrame(data) {
+  sendToRenderer('gesture:frame', data);
+  if (!data || !data.hand || typeof data.x !== 'number' || typeof data.y !== 'number') {
+    if (gesturePinched) releaseGestureMouse();
+    return;
+  }
+  const bounds = screen.getPrimaryDisplay().bounds;
+  const nx = Math.max(0, Math.min(1, (data.x - 0.12) / 0.76));
+  const ny = Math.max(0, Math.min(1, (data.y - 0.1) / 0.78));
+  const x = Math.round(bounds.x + 4 + nx * (bounds.width - 8));
+  const y = Math.round(bounds.y + 4 + ny * (bounds.height - 8));
+  helperMouse('mouse move ' + x + ' ' + y);
+  if (!!data.pinch !== gesturePinched) {
+    gesturePinched = !!data.pinch;
+    helperMouse(gesturePinched ? 'mouse down' : 'mouse up');
+  }
+}
+
+function gestureMime(file) {
+  if (file.endsWith('.html')) return 'text/html; charset=utf-8';
+  if (file.endsWith('.js') || file.endsWith('.mjs')) return 'text/javascript; charset=utf-8';
+  if (file.endsWith('.wasm')) return 'application/wasm';
+  return 'application/octet-stream';
+}
+
+function gestureFileFor(urlPath) {
+  const clean = String(urlPath || '/').split('?')[0];
+  if (clean === '/' || clean === '/gesture.html') return path.join(__dirname, 'gesture', 'gesture.html');
+  if (clean === '/gesture.js') return path.join(__dirname, 'gesture', 'gesture.js');
+  if (clean === '/vendor/vision_bundle.mjs') return path.join(__dirname, 'renderer', 'vendor', 'vision_bundle.mjs');
+  if (clean === '/vendor/hand_landmarker.task') return path.join(__dirname, 'renderer', 'vendor', 'hand_landmarker.task');
+  if (/^\/vendor\/wasm\/(vision_wasm_(nosimd_)?internal\.(js|wasm))$/.test(clean)) {
+    return path.join(__dirname, 'renderer', 'vendor', 'wasm', clean.split('/').pop());
+  }
+  return null;
+}
+
+function ensureGestureServer() {
+  return new Promise((resolve, reject) => {
+    if (gestureServer && gesturePort) { resolve(gesturePort); return; }
+    const server = http.createServer((req, res) => {
+      const file = gestureFileFor(req.url);
+      if (!file || !fs.existsSync(file)) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('Not found');
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': gestureMime(file),
+        'Cache-Control': 'no-store',
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        'Cross-Origin-Embedder-Policy': 'require-corp'
+      });
+      fs.createReadStream(file).on('error', () => res.end()).pipe(res);
+    });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      gestureServer = server;
+      gesturePort = server.address().port;
+      resolve(gesturePort);
+    });
+  });
+}
+
+async function startGesture() {
+  if (gestureWin && !gestureWin.isDestroyed()) return { ok: true };
+  try {
+    const port = await ensureGestureServer();
+    gesturePinched = false;
+    const gw = new BrowserWindow({
+      width: 320,
+      height: 240,
+      show: false,
+      skipTaskbar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'gesture-preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        backgroundThrottling: false
+      }
+    });
+    gestureWin = gw;
+    gw.on('closed', () => {
+      if (gestureWin === gw) gestureWin = null;
+      releaseGestureMouse();
+    });
+    gw.webContents.on('render-process-gone', (_e, details) => {
+      sendToRenderer('gesture:status', { state: 'error', message: 'Hand tracker stopped: ' + (details.reason || 'crashed') });
+      if (!gw.isDestroyed()) gw.destroy();
+    });
+    await gw.loadURL('http://127.0.0.1:' + port + '/gesture.html');
+    return { ok: true };
+  } catch (err) {
+    stopGesture();
+    return { ok: false, error: err.message || 'Could not start hand tracking.' };
+  }
+}
+
+function stopGesture() {
+  releaseGestureMouse();
+  if (gestureWin && !gestureWin.isDestroyed()) {
+    try { gestureWin.destroy(); } catch { /* ignore */ }
+  }
+  gestureWin = null;
+  if (gestureServer) {
+    try { gestureServer.close(); } catch { /* ignore */ }
+  }
+  gestureServer = null;
+  gesturePort = 0;
+  sendToRenderer('gesture:status', { state: 'stopped', message: '' });
 }
 
 // ------------------------------------------------------------------ shelf helpers
@@ -760,7 +1177,19 @@ function startDownloadWatcher() {
   try { downloadsDir = app.getPath('downloads'); } catch { downloadsDir = ''; }
   if (!downloadsDir) return;
   if (downloadTimer) clearInterval(downloadTimer);
-  downloadTimer = setInterval(scanDownloads, 700);
+  if (downloadWatcher) {
+    try { downloadWatcher.close(); } catch { /* ignore */ }
+    downloadWatcher = null;
+  }
+  // React to folder changes at once, with a slow poll as a fallback for network drives.
+  try {
+    downloadWatcher = fs.watch(downloadsDir, { persistent: false }, () => {
+      if (downloadDebounce) clearTimeout(downloadDebounce);
+      downloadDebounce = setTimeout(scanDownloads, 150);
+    });
+    downloadWatcher.on('error', () => { /* fall back to poll only */ });
+  } catch { downloadWatcher = null; }
+  downloadTimer = setInterval(scanDownloads, 4000);
   scanDownloads();
 }
 
@@ -769,7 +1198,7 @@ function cleanDownloadName(name) {
 }
 
 function scanDownloads() {
-  if (!downloadsDir || !win) return;
+  if (!downloadsDir || !win || win.isDestroyed() || !win.isVisible()) return;
   let names;
   try { names = fs.readdirSync(downloadsDir); } catch { return; }
 
